@@ -1,0 +1,75 @@
+import AppKit
+import SwiftUI
+
+/// Presents Settings and feeds its edits, one at a time, to the engine.
+@MainActor
+final class SettingsWindow: NSObject, NSWindowDelegate {
+    private let model = SettingsModel()
+    private var window: NSWindow?
+
+    /// Shows the window and processes edits until it closes.
+    func run(_ contents: SettingsContents,
+             apply: (SettingsChoice) async throws -> [String],
+             reload: () async throws -> SettingsContents) async throws {
+        let window = makeWindow()
+        self.window = window
+        model.onDone = { [weak window] in window?.orderOut(nil) }
+        model.refreshPermissions()
+        model.load(contents)
+        window.center()
+        bringForward()
+        defer {
+            window.orderOut(nil)
+            self.window = nil
+        }
+
+        // Edits are consumed in order, even after the window closes, so the
+        // last change always finishes.
+        for await event in model.events.stream {
+            switch event {
+            case .refreshPreviews:
+                guard !model.isClosing else { continue }
+                do { model.updateIcons(from: try await reload()) } catch { model.showError(error.localizedDescription) }
+
+            case let .edit(generation, choice):
+                guard generation == model.generation else { continue }
+                do {
+                    model.editSucceeded(nativeOrder: try await apply(choice))
+                } catch {
+                    if model.isClosing { throw error }
+                    model.editFailed(error)
+                    model.isReloading = true
+                    defer { model.isReloading = false }
+                    model.load(try await reload())
+                    if model.isClosing { throw error }
+                }
+            }
+        }
+    }
+
+    private func makeWindow() -> NSWindow {
+        let controller = NSHostingController(rootView: SettingsView(model: model))
+        controller.sizingOptions = [.preferredContentSize]
+        let window = NSWindow(contentViewController: controller)
+        window.title = "Enclosure Bar"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        return window
+    }
+
+    func bringForward() {
+        guard !model.isClosing else { return }
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func finish() { model.finish() }
+
+    func windowDidBecomeKey(_ notification: Notification) { model.refreshPermissions() }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        model.finish()
+        return false
+    }
+}

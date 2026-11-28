@@ -1,0 +1,246 @@
+import AppKit
+import ServiceManagement
+
+/// One status item as listed in Settings.
+struct SettingsItem: Identifiable {
+    let id: String
+    /// The group this item belongs to. Items of one group always move between rows together.
+    let group: String
+    let name: String
+    let icon: NSImage
+    /// Why the item cannot be hidden, if it cannot.
+    let note: String?
+
+    /// Control Center and the clock always stay at the trailing end of the menu bar.
+    var isPinned: Bool { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains(group) }
+}
+
+struct SettingsContents {
+    let items: [SettingsItem]
+    let groups: [String: Group]
+    let hiddenGroups: [String]
+    let settings: SettingIndex
+}
+
+/// The full desired state after one edit.
+struct SettingsChoice {
+    /// Hidden group ids, in pill order (may repeat for multi-item groups).
+    let hidden: [String]
+    /// Visible item ids, in menu bar order.
+    let shown: [String]
+    /// Items that must be dragged into place in the menu bar.
+    let moved: Set<String>
+}
+
+enum Row: Int, CaseIterable {
+    case shown, hidden
+}
+
+@MainActor
+@Observable
+final class SettingsModel {
+    enum Event {
+        case edit(generation: Int, SettingsChoice)
+        case refreshPreviews
+    }
+
+    struct Drag {
+        let item: SettingsItem
+        var location: CGPoint
+        var target: Row?
+        var before: String?
+        var refused: Bool
+    }
+
+    private(set) var shown = [String]()
+    private(set) var hidden = [String]()
+    private(set) var items = [String: SettingsItem]()
+    private(set) var pending = 0
+    private(set) var error: String?
+    var notice: String?
+    var drag: Drag?
+    var hovered: String?
+
+    var screenCaptureGranted = false
+    var loginStatus = SMAppService.Status.notRegistered
+
+    // Layout feedback from the view, in the "settings" coordinate space.
+    @ObservationIgnored var tileFrames = [String: CGRect]()
+    @ObservationIgnored var rowFrames = [Row: CGRect]()
+
+    @ObservationIgnored let events = AsyncStream<Event>.makeStream()
+    @ObservationIgnored private(set) var generation = 0
+    @ObservationIgnored private(set) var isClosing = false
+    @ObservationIgnored var isReloading = false
+    @ObservationIgnored var onDone: () -> Void = {}
+
+    func ids(in row: Row) -> [String] { row == .shown ? shown : hidden }
+    func item(_ id: String) -> SettingsItem? { items[id] }
+
+    var status: String {
+        if let name = drag?.item.name { return name }
+        if let notice { return notice }
+        if pending > 0 { return "Updating the menu bar…" }
+        if let hovered, let item = items[hovered] {
+            if let note = item.note { return "\(item.name) — \(note)" }
+            return hidden.contains(hovered) ? "\(item.name) — click to show in the menu bar" : "\(item.name) — click to move into Enclosure Bar"
+        }
+        return "Click an item to move it to the other row. Drag to reorder."
+    }
+
+    // MARK: Loading
+
+    func load(_ contents: SettingsContents) {
+        items = Dictionary(contents.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        hidden = contents.hiddenGroups.flatMap { group in contents.items.filter { $0.group == group }.map(\.id) }
+        shown = contents.items.map(\.id).filter { !hidden.contains($0) }
+    }
+
+    /// Replaces icons with fresh captures without touching the rows.
+    func updateIcons(from contents: SettingsContents) {
+        for item in contents.items where items[item.id] != nil { items[item.id] = item }
+    }
+
+    func editSucceeded(nativeOrder: [String]) {
+        pending -= 1
+        guard pending == 0 else { return }
+        let rank = Dictionary(nativeOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        let actual = shown.sorted { rank[$0, default: .max] < rank[$1, default: .max] }
+        if actual != shown { shown = actual }
+    }
+
+    func editFailed(_ error: Error) {
+        generation += 1
+        pending = 0
+        self.error = error.localizedDescription
+    }
+
+    func showError(_ message: String) { error = message }
+
+    // MARK: Interaction
+
+    func toggle(_ id: String) {
+        guard let item = items[id], !item.isPinned else { return }
+        let toHidden = shown.contains(id)
+        move(item, toHidden: toHidden, before: toHidden ? nil : shown.first { items[$0]?.isPinned == true }, placeOnBar: false)
+    }
+
+    func dragChanged(_ id: String, to location: CGPoint) {
+        guard let item = items[id], !item.isPinned else { return }
+        var drag = drag ?? Drag(item: item, location: location, target: nil, before: nil, refused: false)
+        drag.location = location
+        drag.target = Row.allCases.first { rowFrames[$0]?.insetBy(dx: -8, dy: -8).contains(location) == true }
+        if let target = drag.target {
+            let crossing = hidden.contains(id) != (target == .hidden)
+            drag.refused = crossing && item.note != nil
+            drag.before = insertionAnchor(for: item, in: target, at: location, crossing: crossing)
+        } else {
+            drag.refused = false
+            drag.before = nil
+        }
+        self.drag = drag
+    }
+
+    func dragEnded() {
+        guard let drag else { return }
+        self.drag = nil
+        guard let target = drag.target else { return }
+        if drag.refused {
+            notice = drag.item.note
+            return
+        }
+        move(drag.item, toHidden: target == .hidden, before: drag.before, placeOnBar: true)
+    }
+
+    /// The item the dragged item would be inserted before, or nil for the end.
+    private func insertionAnchor(for item: SettingsItem, in row: Row, at point: CGPoint, crossing: Bool) -> String? {
+        let peers = ids(in: row).filter { id in
+            crossing ? items[id]?.group != item.group : id != item.id
+        }
+        return peers.first { id in
+            if row == .shown && items[id]?.isPinned == true { return true }
+            guard let frame = tileFrames[id] else { return false }
+            if frame.minY > point.y { return true }  // On a later line.
+            if frame.maxY < point.y { return false } // On an earlier line.
+            return frame.midX > point.x
+        }
+    }
+
+    /// Where the insertion marker goes while dragging, in the "settings" space.
+    var insertionMarker: CGRect? {
+        guard let drag, let row = drag.target, !drag.refused else { return nil }
+        let crossing = hidden.contains(drag.item.id) != (row == .hidden)
+        let peers = ids(in: row).filter { crossing ? items[$0]?.group != drag.item.group : $0 != drag.item.id }
+        if let before = drag.before, let frame = tileFrames[before] {
+            return CGRect(x: frame.minX - 5, y: frame.minY, width: 3, height: frame.height)
+        }
+        if let last = peers.last, let frame = tileFrames[last] {
+            return CGRect(x: frame.maxX + 2, y: frame.minY, width: 3, height: frame.height)
+        }
+        guard let rowFrame = rowFrames[row] else { return nil }
+        return CGRect(x: rowFrame.minX + 12, y: rowFrame.midY - 15, width: 3, height: 30)
+    }
+
+    private func move(_ item: SettingsItem, toHidden: Bool, before anchor: String?, placeOnBar: Bool) {
+        guard !isClosing, !isReloading else { return }
+        let crossing = hidden.contains(item.id) != toHidden
+        if crossing, let note = item.note {
+            notice = note
+            return
+        }
+        let previous = (shown, hidden)
+        let source = hidden.contains(item.id) ? hidden : shown
+        let affected = crossing ? source.filter { items[$0]?.group == item.group } : [item.id]
+        shown.removeAll(where: affected.contains)
+        hidden.removeAll(where: affected.contains)
+        var target = toHidden ? hidden : shown
+        target.insert(contentsOf: affected, at: anchor.flatMap { target.firstIndex(of: $0) } ?? target.count)
+        if toHidden { hidden = target } else { shown = target }
+        guard (shown, hidden) != previous else { return }
+
+        let choice = SettingsChoice(hidden: hidden.compactMap { items[$0]?.group }, shown: shown,
+                                    moved: toHidden || !placeOnBar ? [] : Set(affected))
+        error = nil
+        notice = nil
+        pending += 1
+        events.continuation.yield(.edit(generation: generation, choice))
+    }
+
+    func finish() {
+        guard !isClosing else { return }
+        isClosing = true
+        events.continuation.finish()
+        onDone()
+    }
+
+    // MARK: System settings
+
+    func refreshPermissions() {
+        let granted = CGPreflightScreenCaptureAccess()
+        if granted != screenCaptureGranted, !items.isEmpty { events.continuation.yield(.refreshPreviews) }
+        screenCaptureGranted = granted
+        loginStatus = SMAppService.mainApp.status
+    }
+
+    func requestScreenCapture() {
+        if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+        }
+        refreshPermissions()
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if enabled {
+                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+                else if service.status != .enabled { try service.register() }
+            } else if service.status != .notRegistered {
+                try service.unregister()
+            }
+        } catch {
+            if service.status != .requiresApproval { self.error = error.localizedDescription }
+        }
+        refreshPermissions()
+    }
+}

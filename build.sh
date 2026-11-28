@@ -1,15 +1,25 @@
 #!/bin/sh
+# Builds EnclosureBar.app in the project directory.
 set -eu
 cd "$(dirname "$0")"
+
 bundle=EnclosureBar.app
 mkdir -p "$bundle/Contents/MacOS"
 export MACOSX_DEPLOYMENT_TARGET=27.0
-# Reuse the existing signing identity so ordinary rebuilds keep the macOS grants.
+
+# Reuse the previous signing identity so rebuilds keep the macOS permission grants.
 previous=$(codesign -dv --verbose=2 "$bundle" 2>&1 | sed -n 's/^Authority=//p' | head -1)
 identity=${SIGN_IDENTITY:-${previous:--}}
+
 obj=$(mktemp -d)
-trap 'rm -f "$obj/visibility.o"; rmdir "$obj"' EXIT
-xcrun clang -fobjc-arc -O2 -c Sources/Visibility.m -o "$obj/visibility.o"
-swiftc -swift-version 5 -O -import-objc-header Sources/Visibility.h Sources/*.swift "$obj/visibility.o" -o "$bundle/Contents/MacOS/enclosure-bar"
+trap 'rm -rf "$obj"' EXIT
+
+xcrun clang -fobjc-arc -O2 -c Sources/System/Visibility.m -o "$obj/visibility.o"
+swiftc -swift-version 5 -O \
+    -import-objc-header Sources/System/Visibility.h \
+    $(find Sources -name '*.swift' | sort) "$obj/visibility.o" \
+    -o "$bundle/Contents/MacOS/enclosure-bar"
+
 codesign --force --sign "$identity" --timestamp=none "$bundle"
 codesign --verify --strict "$bundle"
+echo "Built $bundle"

@@ -1,0 +1,210 @@
+import AppKit
+
+/// Wires the status item, pill, settings window and app lifecycle to the engine.
+@MainActor
+final class AppController: NSObject, NSApplicationDelegate {
+    private let enclosure = Enclosure()
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let menu = NSMenu()
+    private lazy var pill = PillPanel(
+        open: { [weak self] entry in self?.open(entry) },
+        openSettings: { [weak self] in self?.openSettings() })
+    private var settings: SettingsWindow?
+    private var hotKey: HotKey?
+    private var barClicks: MenuBarClickMonitor?
+
+    /// Running apps changed while the gate was busy; refresh the runtime rule afterwards.
+    private var appsChanged = false
+    /// Quit was requested while work was in progress; quit once it drains.
+    private var quitRequested = false { didSet { updateStopping() } }
+    /// Restoring the menu bar before terminating.
+    private var quitting = false { didSet { updateStopping() } }
+
+    private func updateStopping() { enclosure.isStopping = quitRequested || quitting }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        AXUIElementSetMessagingTimeout(AX.system, 0.45)
+        configureStatusItem()
+
+        enclosure.onError = { [weak self] in self?.present($0) }
+        enclosure.onGlyphsChanged = { [weak self] in
+            guard let self else { return }
+            pill.refresh(groups: enclosure.groups)
+        }
+        enclosure.gate.onIdle = { [weak self] in self?.handleDeferredWork() }
+
+        hotKey = HotKey.optionSpace { [weak self] in self?.togglePill() }
+        if hotKey == nil { statusItem.button?.toolTip = "Enclosure Bar — ⌥Space is in use by another app" }
+
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(runningAppsChanged(_:)), name: name, object: nil)
+        }
+        barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
+                                        dismiss: { [weak self] in self?.pill.hide() })
+
+        if !enclosure.groups.isEmpty {
+            enclosure.perform { [enclosure] in try await enclosure.applySaved() }
+        } else if !enclosure.store.hasOnboarded {
+            openSettings()
+        }
+    }
+
+    private func configureStatusItem() {
+        statusItem.autosaveName = "Enclosure"
+        guard let button = statusItem.button else { return }
+        button.image = NSImage(systemSymbolName: "capsule.on.rectangle", accessibilityDescription: "Enclosure Bar")
+        button.toolTip = "Enclosure Bar — click to open, right-click for options"
+        button.target = self
+        button.action = #selector(statusItemClicked)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
+    }
+
+    // MARK: Pill
+
+    @objc private func statusItemClicked() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            pill.hide()
+            if let button = statusItem.button { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -3), in: button) }
+        } else {
+            togglePill()
+        }
+    }
+
+    private func togglePill() {
+        guard !quitting, !quitRequested else { return }
+        if pill.isVisible { pill.hide(); return }
+        if enclosure.groups.isEmpty { openSettings(); return }
+        pill.show(groups: enclosure.groups)
+        enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true }
+    }
+
+    private func open(_ entry: PillEntry) {
+        pill.hide()
+        enclosure.perform { [enclosure] in
+            try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex)
+        }
+    }
+
+    // MARK: Settings
+
+    @objc private func openSettings() {
+        pill.hide()
+        if let settings { settings.bringForward(); return }
+        guard !quitting, !quitRequested else { return }
+        let window = SettingsWindow()
+        settings = window
+        Task {
+            defer {
+                settings = nil
+                handleDeferredWork()
+            }
+            do {
+                var contents = try await enclosure.gate.run {
+                    try await enclosure.endReveal()
+                    return try await enclosure.settingsContents()
+                }
+                guard !quitRequested else { return }
+                enclosure.store.hasOnboarded = true
+                try await window.run(contents, apply: { choice in
+                    try await self.enclosure.gate.run {
+                        try await self.enclosure.endReveal()
+                        return try await self.enclosure.apply(choice, to: contents)
+                    }
+                }, reload: {
+                    contents = try await self.enclosure.gate.run {
+                        try await self.enclosure.settingsContents(using: contents.settings)
+                    }
+                    return contents
+                })
+            } catch {
+                present(error)
+            }
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return false
+    }
+
+    // MARK: Running apps
+
+    @objc private func runningAppsChanged(_ notification: Notification) {
+        if notification.name == NSWorkspace.didLaunchApplicationNotification,
+           let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+            enclosure.appLaunched(app.bundleIdentifier)
+            if pill.isVisible { enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true } }
+        }
+        refreshRuntimeRule()
+    }
+
+    private func refreshRuntimeRule() {
+        guard enclosure.hasRuntimeRule, !quitting else { return }
+        if enclosure.gate.isBusy { appsChanged = true; return }
+        enclosure.perform { [enclosure] in try await enclosure.refreshRuntimeRule() }
+    }
+
+    private func handleDeferredWork() {
+        guard !enclosure.gate.isBusy, !quitting else { return }
+        if quitRequested {
+            if settings == nil {
+                quitRequested = false
+                NSApp.terminate(nil)
+            }
+        } else if appsChanged {
+            appsChanged = false
+            refreshRuntimeRule()
+        }
+    }
+
+    // MARK: Errors
+
+    private func present(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = "Enclosure Bar"
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        let needsAccess = !AXIsProcessTrusted()
+        if needsAccess { alert.addButton(withTitle: "Open Device Control Settings") }
+        NSApp.activate()
+        if alert.runModal() == .alertSecondButtonReturn && needsAccess {
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        }
+    }
+
+    // MARK: Quitting
+
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    /// Every hidden item is shown again before the app exits.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if quitting { return .terminateLater }
+        if enclosure.gate.isBusy || settings != nil {
+            quitRequested = true
+            settings?.finish()
+            return .terminateCancel
+        }
+        guard enclosure.hasOwnedChanges, enclosure.gate.hold() else { return .terminateNow }
+        quitting = true
+        pill.hide()
+        Task {
+            do {
+                try await enclosure.restoreAll()
+                sender.reply(toApplicationShouldTerminate: true)
+            } catch {
+                present(error)
+                quitting = false
+                enclosure.gate.release()
+                sender.reply(toApplicationShouldTerminate: false)
+            }
+        }
+        return .terminateLater
+    }
+}

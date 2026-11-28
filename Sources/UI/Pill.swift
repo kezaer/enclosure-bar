@@ -1,0 +1,209 @@
+import AppKit
+import SwiftUI
+
+struct PillEntry: Identifiable {
+    let groupID: String
+    let glyphIndex: Int
+    let name: String
+    let icon: NSImage
+    var id: String { "\(groupID)#\(glyphIndex)" }
+}
+
+@MainActor
+@Observable
+final class PillModel {
+    var entries = [PillEntry]()
+    var scrolls = false
+}
+
+/// The floating capsule under the menu bar that holds the hidden items.
+@MainActor
+final class PillPanel {
+    private let model = PillModel()
+    private let panel: Panel
+    private let host: NSHostingView<PillView>
+    /// Room around the capsule for its shadow.
+    private static let margin: CGFloat = 18
+
+    var isVisible: Bool { panel.isVisible }
+    var screen: NSScreen? { panel.screen }
+
+    init(open: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void) {
+        panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = .popUpMenu
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        host = FirstClickHostingView(rootView: PillView(model: model, margin: Self.margin, open: open, openSettings: openSettings))
+        panel.contentView = host
+        panel.onCancel = { [weak panel] in panel?.orderOut(nil) }
+    }
+
+    func update(groups: [Group]) {
+        model.entries = groups.flatMap { group in
+            group.glyphs.indices.map { index in
+                let glyph = group.glyphs[index]
+                let label = glyph.label.components(separatedBy: .newlines)[0]
+                let name = label.isEmpty || label == group.displayName ? group.displayName : "\(group.displayName) · \(label)"
+                return PillEntry(groupID: group.id, glyphIndex: index, name: name, icon: IconRenderer.icon(for: group, glyph: glyph))
+            }
+        }
+    }
+
+    func show(groups: [Group], on display: NSScreen? = nil) {
+        update(groups: groups)
+        let mouse = NSEvent.mouseLocation
+        guard let screen = display ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        let area = screen.visibleFrame
+        let maxWidth = area.width - 40
+
+        model.scrolls = false
+        host.layoutSubtreeIfNeeded()
+        var size = host.fittingSize
+        if size.width > maxWidth {
+            model.scrolls = true
+            size.width = maxWidth
+        }
+        let frame = NSRect(x: (area.midX - size.width / 2).rounded(),
+                           y: area.maxY - size.height + Self.margin - 6,
+                           width: size.width, height: size.height)
+        let wasVisible = panel.isVisible
+        panel.setFrame(frame, display: true)
+        guard !wasVisible else { return }
+        panel.alphaValue = 0
+        panel.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.14
+            panel.animator().alphaValue = 1
+        }
+    }
+
+    /// Redraws in place if visible, keeping the current display.
+    func refresh(groups: [Group]) {
+        if panel.isVisible { show(groups: groups, on: panel.screen) }
+    }
+
+    func hide() {
+        guard panel.isVisible else { return }
+        panel.orderOut(nil)
+    }
+
+    /// A panel that can take key status (for hover and Escape) without
+    /// activating the app.
+    private final class Panel: NSPanel {
+        var onCancel: () -> Void = {}
+        override var canBecomeKey: Bool { true }
+        override func cancelOperation(_ sender: Any?) { onCancel() }
+        override func resignKey() {
+            super.resignKey()
+            onCancel()
+        }
+    }
+}
+
+/// Lets the first click on an inactive panel reach its buttons.
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+struct PillView: View {
+    let model: PillModel
+    let margin: CGFloat
+    let open: (PillEntry) -> Void
+    let openSettings: () -> Void
+
+    var body: some View {
+        SwiftUI.Group {
+            if model.scrolls {
+                ScrollView(.horizontal, showsIndicators: false) { content }
+            } else {
+                content
+            }
+        }
+        .glassEffect(.regular, in: .capsule)
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .padding(margin)
+    }
+
+    private var content: some View {
+        HStack(spacing: 2) {
+            ForEach(model.entries) { entry in
+                PillButton(help: entry.name) { open(entry) } label: { MenuIcon(image: entry.icon) }
+            }
+            Divider()
+                .frame(height: 16)
+                .padding(.horizontal, 5)
+            PillButton(help: "Enclosure Bar Settings", action: openSettings) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
+        .fixedSize()
+    }
+}
+
+private struct PillButton<Label: View>: View {
+    let help: String
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label
+                .frame(minWidth: 18, minHeight: 18)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PillButtonStyle(hovering: hovering))
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+private struct PillButtonStyle: ButtonStyle {
+    let hovering: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                Capsule().fill(.primary.opacity(configuration.isPressed ? 0.16 : hovering ? 0.09 : 0))
+            }
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// A menu bar icon at its native size, scaled down only if too tall.
+struct MenuIcon: View {
+    let image: NSImage
+    var maxHeight: CGFloat = IconRenderer.maxHeight
+    var maxWidth: CGFloat = 120
+
+    var body: some View {
+        let size = fitted
+        Image(nsImage: image)
+            .renderingMode(image.isTemplate ? .template : .original)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size.width, height: size.height)
+            .foregroundStyle(.primary)
+            .clipShape(RoundedRectangle(cornerRadius: image.isTemplate ? 0 : 3))
+    }
+
+    private var fitted: CGSize {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return CGSize(width: maxHeight, height: maxHeight) }
+        let scale = min(1, maxHeight / size.height, maxWidth / size.width)
+        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+    }
+}
