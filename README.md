@@ -2,7 +2,7 @@
 
 A macOS menu bar app that tucks selected status items into a floating glass capsule. Open it by clicking the Enclosure Bar icon, clicking an empty part of the menu bar, or pressing ⌥Space. Right-click the icon for Settings, where you move items between the menu bar and Enclosure Bar, reorder them, and turn on launch at login.
 
-Settings can hide the Enclosure Bar icon (the pill then opens from an empty spot in the menu bar or ⌥Space) and offers five small icon styles. Hidden items are restored when the app quits.
+Settings can hide the Enclosure Bar icon (the pill then opens from an empty spot in the menu bar or ⌥Space) and offers six small icon styles. Hidden items are restored when the app quits.
 
 ## Build
 

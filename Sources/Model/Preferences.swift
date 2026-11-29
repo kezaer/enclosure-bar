@@ -2,13 +2,14 @@ import AppKit
 
 /// The look of Enclosure Bar's own menu bar icon.
 enum StatusIconStyle: String, CaseIterable, Identifiable {
-    case dot, ring, pill, dots, bar
+    case dot, middleDot, ring, pill, dots, bar
 
     var id: String { rawValue }
 
     var name: String {
         switch self {
         case .dot: "Dot"
+        case .middleDot: "Middle Dot"
         case .ring: "Ring"
         case .pill: "Pill"
         case .dots: "Dots"
@@ -20,6 +21,7 @@ enum StatusIconStyle: String, CaseIterable, Identifiable {
     var image: NSImage {
         let size: NSSize = switch self {
         case .dot, .ring: NSSize(width: 8, height: 8)
+        case .middleDot: NSSize(width: 4, height: 4)
         case .pill: NSSize(width: 12, height: 6)
         case .dots: NSSize(width: 14, height: 4)
         case .bar: NSSize(width: 3, height: 12)
@@ -27,7 +29,7 @@ enum StatusIconStyle: String, CaseIterable, Identifiable {
         let image = NSImage(size: size, flipped: false) { rect in
             NSColor.black.set()
             switch self {
-            case .dot:
+            case .dot, .middleDot:
                 NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
             case .ring:
                 let path = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
