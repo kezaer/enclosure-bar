@@ -1,30 +1,46 @@
 # Enclosure Bar
 
-A macOS menu bar app that tucks selected status items into a floating glass capsule. Open it by clicking the Enclosure Bar icon, clicking an empty part of the menu bar, or pressing ⌥Space. Right-click the icon for Settings, where you move items between the menu bar and Enclosure Bar, reorder them, and turn on launch at login.
+A macOS menu bar organizer. Enclosure Bar tucks the menu bar items you choose into a floating glass capsule, so your menu bar shows only what you need.
 
-Settings can hide the Enclosure Bar icon (the pill then opens from an empty spot in the menu bar or ⌥Space) and offers seven small icon styles. Hidden items are restored when the app quits.
+Open the capsule by clicking an empty spot in the menu bar, pressing ⌥Space, or clicking the Enclosure Bar icon. Click an item in the capsule to open its menu.
+
+Requires macOS 27 or later.
+
+## Install
+
+1. Download `EnclosureBar-<version>.zip` from the [latest release](https://github.com/kezaer/enclosure-bar/releases/latest) and unzip it.
+2. Move **Enclosure Bar** to your Applications folder and open it. (If you open it from elsewhere, it offers to move itself: macOS only honors its hiding rule for apps in an Applications folder.)
+3. Grant the two permissions it asks for in System Settings → Privacy & Security:
+   - **Accessibility** (*Device Control and Data Access*), to read and arrange the menu bar.
+   - **Screen & System Audio Recording**, optional, to show the real menu bar icons instead of app icons.
+
+Enclosure Bar updates itself; you can also use **Check for Updates…** in its menu.
+
+## Use
+
+- **Settings** (right-click the icon, or the slider button at the end of the capsule): click an item to move it between the menu bar and Enclosure Bar; drag to reorder the real menu bar.
+- **Menu bar icon**: seven small styles, or hide it entirely and open Enclosure Bar from an empty spot in the menu bar or ⌥Space.
+- **Show who is recording**: while a microphone or camera is in use, hidden apps return to the menu bar so macOS can show which app is recording.
+- **Quitting** shows every hidden item again. If Enclosure Bar crashes, hidden third-party apps come back by themselves; hidden system items (Wi-Fi, Sound…) come back the next time you open and quit Enclosure Bar.
+
+Opening a hidden item briefly shows it in the menu bar: macOS anchors every menu to its own menu bar button.
 
 ## Build
 
-On macOS 27 or later with the macOS 27 SDK and Swift toolchain installed, run:
+With the macOS 27 SDK and Swift toolchain installed:
 
 ```sh
 ./build.sh
 ```
 
-The script produces `EnclosureBar.app` in the project directory. It reuses the signing identity of a previous build when available. A fresh checkout uses ad hoc signing by default. Set `SIGN_IDENTITY` to your code signing identity to keep macOS permission grants across rebuilds.
+This fetches the pinned Sparkle release into `Vendor/` and produces `EnclosureBar.app` in the project directory. It reuses the signing identity of a previous build when available; a fresh checkout signs ad hoc. Set `SIGN_IDENTITY` to your code signing identity to keep macOS permission grants across rebuilds.
 
-## Layout
-
-- `Sources/App` — app lifecycle (`AppController`), the engine that hides, restores and reveals items (`Enclosure`), the serial work queue and the ⌥Space hotkey.
-- `Sources/Model` — persisted selection (`Group`, `Glyph`, `Store`).
-- `Sources/System` — menu bar access: Accessibility helpers, the live item inventory, System Settings → Menu Bar switches, Kilobat's per-button preferences, the runtime visibility service, menu bar reordering and the blank-bar click monitor.
-- `Sources/UI` — the pill, the Settings window, and `IconRenderer`, which strips the menu bar background from captured icons so they adapt to light and dark appearance.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how hiding works.
 
 ## Tests
 
 - `Tests/run-unit-tests.sh` — fast logic tests (Settings row moves, drag insertion, icon cleanup). No permissions needed; nothing in the menu bar changes.
-- `Tests/run-ax-tests.sh` — end-to-end tests of the installed app, driven only through Accessibility. Settings is moved to another desktop so the run stays out of your way. It covers reordering, hiding and showing, icon options, and that quitting restores hidden items. It puts everything back afterwards. Pass the managed space id of another desktop (see `defaults read com.apple.spaces`):
+- `Tests/run-ax-tests.sh` — end-to-end tests of the installed app, driven only through Accessibility. Settings is moved to another desktop so the run stays out of your way. It covers reordering, hiding and showing, icon options, and that quitting restores hidden items, and it puts everything back afterwards. Pass the managed space id of another desktop (see `defaults read com.apple.spaces`):
 
   ```sh
   SPACE=280 Tests/run-ax-tests.sh
@@ -34,4 +50,11 @@ The script produces `EnclosureBar.app` in the project directory. It reuses the s
 
 ## Release
 
-`./release.sh <version>` builds with the hardened runtime, notarizes, staples and zips the app into `dist/`; add `--publish` to tag the release and create it on GitHub. See the header of `release.sh` for the one-time signing and notarization setup.
+1. Add a `## <version>` section to `CHANGELOG.md` and commit.
+2. Run `./release.sh <version> --publish`. It builds with the hardened runtime, notarizes and staples, zips, writes the signed Sparkle feed (`appcast.xml`), tags the version and creates the GitHub release with both files.
+
+The one-time signing, notarization and update-key setup is described at the top of `release.sh`. Updates only reach users while the repository's releases are public.
+
+## License
+
+Enclosure Bar is licensed under the [GNU General Public License v3.0](LICENSE). It includes [Sparkle](https://sparkle-project.org) (MIT license).

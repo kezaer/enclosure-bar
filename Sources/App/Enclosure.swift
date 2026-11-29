@@ -101,7 +101,28 @@ final class Enclosure {
             store.state.groups.removeAll { $0.id == legacy.id }
             store.state.owned.remove(legacy.id)
         }
+        try await migrateToRuntime(in: index)
         for group in store.state.groups { try await hide(group, in: index) }
+    }
+
+    /// Third-party apps go through the allow-list, which macOS lifts by itself
+    /// if this app crashes. System items keep their System Settings switch, and
+    /// Kilobat its own per-button preferences.
+    private static func prefersRuntime(_ group: Group) -> Bool {
+        !group.isKilobat && !group.id.hasPrefix("com.apple.") && RuntimeVisibility.isAvailable
+    }
+
+    /// Moves apps that earlier versions hid with their System Settings switch
+    /// onto the allow-list, turning the switch back on.
+    private func migrateToRuntime(in index: SettingIndex) async throws {
+        for group in store.state.groups where !group.isRuntime && Self.prefersRuntime(group) {
+            guard let i = store.state.index(of: group.id) else { continue }
+            if store.state.owned.contains(group.id) {
+                guard let box = index.control(for: group), (try? await MenuSettings.set(box, on: true)) != nil else { continue }
+                store.state.owned.remove(group.id)
+            }
+            store.state.groups[i].usesRuntimeVisibility = true
+        }
     }
 
     /// Restores every switch this app turned off. Used when quitting.
@@ -113,6 +134,10 @@ final class Enclosure {
             store.state.owned.remove(group.id)
         }
     }
+
+    /// Lifts the allow-list while a microphone or camera is in use, so macOS
+    /// can show which app records. Re-applied when capture stops.
+    func setCaptureActive(_ active: Bool) async throws { try await runtime.setSuspended(active) }
 
     /// Re-sends the runtime rule after apps launch or quit.
     func refreshRuntimeRule() async throws { try await runtime.refresh() }
@@ -251,7 +276,7 @@ final class Enclosure {
         if let control = index.control(for: row) {
             return (try? MenuSettings.isOn(control)) == false ? nil : .available
         }
-        if row.id.hasPrefix("com.apple.") || !RuntimeVisibility.isSupported {
+        if row.id.hasPrefix("com.apple.") || !RuntimeVisibility.isAvailable {
             return .locked("This item stays in the menu bar")
         }
         return .available
@@ -313,14 +338,13 @@ final class Enclosure {
             }
             record.glyphs = []
             for item in live.items { record.glyphs.append(await Inventory.snapshot(item, afterPlacement: true)) }
-            if let box = index.control(for: record) {
+            if Self.prefersRuntime(record) {
+                record.usesRuntimeVisibility = true
+            } else if let box = index.control(for: record) {
                 record.usesRuntimeVisibility = nil
                 guard try MenuSettings.isOn(box) else { throw BarError("\(record.name) is already hidden.") }
             } else {
-                guard !id.hasPrefix("com.apple."), RuntimeVisibility.isSupported else {
-                    throw BarError("No visibility control is available for \(record.name).")
-                }
-                record.usesRuntimeVisibility = true
+                throw BarError("No visibility control is available for \(record.name).")
             }
         }
         store.state.groups.append(record)

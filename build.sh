@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 bundle=EnclosureBar.app
 mkdir -p "$bundle/Contents/MacOS"
 export MACOSX_DEPLOYMENT_TARGET=27.0
+Vendor/fetch-sparkle.sh
 
 # Reuse the previous signing identity so rebuilds keep the macOS permission grants.
 previous=$(codesign -dv --verbose=2 "$bundle" 2>&1 | sed -n 's/^Authority=//p' | head -1)
@@ -17,12 +18,29 @@ trap 'rm -rf "$obj"' EXIT
 xcrun clang -fobjc-arc -O2 -c Sources/System/Visibility.m -o "$obj/visibility.o"
 swiftc -swift-version 5 -O \
     -import-objc-header Sources/System/Visibility.h \
+    -F Vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     $(find Sources -name '*.swift' | sort) "$obj/visibility.o" \
     -o "$bundle/Contents/MacOS/enclosure-bar"
 
+# Embed Sparkle. The app is not sandboxed, so Sparkle's XPC services are not needed.
+rm -rf "$bundle/Contents/Frameworks"
+mkdir -p "$bundle/Contents/Frameworks"
+ditto Vendor/Sparkle/Sparkle.framework "$bundle/Contents/Frameworks/Sparkle.framework"
+rm -rf "$bundle/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" \
+       "$bundle/Contents/Frameworks/Sparkle.framework/XPCServices"
+
+# Sparkle's MIT license must ship with the app.
+mkdir -p "$bundle/Contents/Resources"
+cp Vendor/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
+
 # Hardened runtime is required for notarization. Release builds also need a
-# secure timestamp, which contacts Apple's timestamp server.
+# secure timestamp, which contacts Apple's timestamp server. Sign inside out.
 if [ "${RELEASE:-}" = 1 ]; then timestamp=--timestamp; else timestamp=--timestamp=none; fi
-codesign --force --options runtime --sign "$identity" $timestamp "$bundle"
-codesign --verify --strict "$bundle"
+sign() { codesign --force --options runtime --sign "$identity" $timestamp "$@"; }
+sparkle="$bundle/Contents/Frameworks/Sparkle.framework/Versions/B"
+sign "$sparkle/Autoupdate"
+sign "$sparkle/Updater.app"
+sign "$bundle/Contents/Frameworks/Sparkle.framework"
+sign "$bundle"
+codesign --verify --strict --deep "$bundle"
 echo "Built $bundle"

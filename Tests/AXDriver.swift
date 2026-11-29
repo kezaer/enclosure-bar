@@ -13,7 +13,7 @@ func actions(_ e: AXUIElement) -> [String] { var n: CFArray?; AXUIElementCopyAct
 func label(_ e: AXUIElement) -> String { [str(e, "AXDescription"), str(e, "AXTitle"), str(e, "AXValue")].first { !$0.isEmpty } ?? "" }
 
 // `bar` and `space` work without the app; everything else needs it running.
-let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.user.enclosure-bar").first
+let running = NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.kezaer.enclosure-bar").first
 if running == nil && !["bar", "space"].contains(CommandLine.arguments.dropFirst().first ?? "") { print("not running"); exit(1) }
 let app = running ?? NSRunningApplication.current
 let root = AXUIElementCreateApplication(app.processIdentifier)

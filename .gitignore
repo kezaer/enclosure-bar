@@ -2,3 +2,6 @@
 /EnclosureBar.app/Contents/MacOS/
 /EnclosureBar.app/Contents/_CodeSignature/
 /dist/
+/Vendor/Sparkle/
+/EnclosureBar.app/Contents/Frameworks/
+/EnclosureBar.app/Contents/Resources/

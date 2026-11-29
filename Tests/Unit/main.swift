@@ -125,7 +125,20 @@ func iconTests() {
     expect(!red.isTemplate, "colored icon keeps its colors")
 }
 
+// MARK: Applications folder
+
+@MainActor
+func relocationTests() {
+    let check = RuntimeVisibility.isInApplicationsFolder
+    expect(check(URL(fileURLWithPath: "/Applications/EnclosureBar.app")), "/Applications counts")
+    expect(check(URL(fileURLWithPath: "/Applications/Utilities/EnclosureBar.app")), "subfolders count")
+    expect(check(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/EnclosureBar.app")), "~/Applications counts")
+    expect(!check(URL(fileURLWithPath: "/Users/someone/Downloads/EnclosureBar.app")), "Downloads does not")
+    expect(!check(URL(fileURLWithPath: "/ApplicationsOld/EnclosureBar.app")), "a lookalike prefix does not")
+}
+
 await settingsTests()
+relocationTests()
 iconTests()
 print(failures == 0 ? "All unit tests passed" : "\(failures) unit test(s) failed")
 exit(failures == 0 ? 0 : 1)

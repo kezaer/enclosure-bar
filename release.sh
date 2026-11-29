@@ -1,36 +1,43 @@
 #!/bin/sh
-# Builds a notarized release zip and, with --publish, a GitHub release.
+# Builds a notarized release and its Sparkle update feed; with --publish, creates
+# the GitHub release.
 #
-#   ./release.sh 1.0.0            # build, sign, notarize, staple, zip into dist/
-#   ./release.sh 1.0.0 --publish  # same, then create the GitHub release v1.0.0
+#   ./release.sh 1.0.0            # build, sign, notarize, staple, zip, appcast into dist/1.0.0
+#   ./release.sh 1.0.0 --publish  # same, then tag v1.0.0 and upload the zip and appcast.xml
 #
-# One-time setup:
-#   SIGN_IDENTITY  your "Developer ID Application: …" identity (default: the one
-#                  the previous build was signed with)
-#   xcrun notarytool store-credentials enclosure-bar \
-#       --apple-id <you@example.com> --team-id <TEAMID> --password <app-specific password>
-#   (or set NOTARY_PROFILE to an existing notarytool profile name)
+# One-time setup on the release machine:
+#   - A "Developer ID Application" certificate (SIGN_IDENTITY, default: the identity
+#     the previous build was signed with).
+#   - Notarization credentials stored as a notarytool profile (NOTARY_PROFILE,
+#     default "enclosure-bar"):
+#       xcrun notarytool store-credentials enclosure-bar --apple-id "you@example.com" --team-id TEAMID
+#   - The Sparkle signing key in the login keychain under the account "enclosure-bar"
+#     (Vendor/Sparkle/bin/generate_keys --account enclosure-bar). Its public half is
+#     SUPublicEDKey in Info.plist. Back it up: generate_keys --account enclosure-bar -x key.txt
 set -eu
 cd "$(dirname "$0")"
 
 version=${1:?usage: ./release.sh <version> [--publish]}
 publish=${2:-}
 profile=${NOTARY_PROFILE:-enclosure-bar}
+repo=kezaer/enclosure-bar
 bundle=EnclosureBar.app
-zip="dist/EnclosureBar-$version.zip"
+out="dist/$version"
+zip="$out/EnclosureBar-$version.zip"
 
 if [ -n "$(git status --porcelain)" ]; then
     echo "Commit or stash your changes first." >&2
     exit 1
 fi
+grep -q "^## $version\$" CHANGELOG.md || { echo "Add a '## $version' section to CHANGELOG.md first." >&2; exit 1; }
 
 plist="$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$plist"
 
 RELEASE=1 ./build.sh
-mkdir -p dist
-rm -f "$zip"
+rm -rf "$out"
+mkdir -p "$out"
 
 # Notarize a zip of the app, staple the ticket to the app, then zip the stapled app.
 ditto -c -k --keepParent "$bundle" "$zip"
@@ -39,11 +46,18 @@ xcrun stapler staple "$bundle"
 rm "$zip"
 ditto -c -k --keepParent "$bundle" "$zip"
 spctl --assess --type execute --verbose "$bundle"
-echo "Built $zip"
+
+# Release notes for the update window: this version's CHANGELOG section.
+awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > "$out/EnclosureBar-$version.md"
+Vendor/Sparkle/bin/generate_appcast --account enclosure-bar \
+    --download-url-prefix "https://github.com/$repo/releases/download/v$version/" \
+    --embed-release-notes "$out"
+echo "Built $zip and $out/appcast.xml"
 
 if [ "$publish" = "--publish" ]; then
     git commit -q -m "Release $version" "$plist"
     git tag "v$version"
     git push origin HEAD "v$version"
-    gh release create "v$version" "$zip" --title "Enclosure Bar $version" --generate-notes
+    gh release create "v$version" "$zip" "$out/appcast.xml" \
+        --repo "$repo" --title "Enclosure Bar $version" --notes-file "$out/EnclosureBar-$version.md"
 fi

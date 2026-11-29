@@ -14,7 +14,7 @@
 set -u
 cd "$(dirname "$0")"
 APP=${APP:-/Applications/EnclosureBar.app}
-BUNDLE=com.user.enclosure-bar
+BUNDLE=io.github.kezaer.enclosure-bar
 SPACE=${SPACE:?set SPACE to the id of another desktop (see defaults read com.apple.spaces)}
 T=$(mktemp -d)/axdriver
 swiftc -O AXDriver.swift -o "$T" -F /System/Library/PrivateFrameworks -framework SkyLight || exit 1

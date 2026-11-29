@@ -208,6 +208,22 @@ private struct OptionsSection: View {
                     .controlSize(.small)
                     .labelsHidden()
             }
+            OptionRow(title: "Show who is recording",
+                      detail: "Hidden apps return to the menu bar while a microphone or camera is in use, so macOS can show which app is recording") {
+                Toggle("Show who is recording", isOn: $preferences.revealsDuringCapture)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
+            OptionRow(title: "Check for updates automatically", detail: "Version \(appVersion) · updates come from GitHub releases") {
+                Button("Check Now") { Updater.shared.checkForUpdates() }
+                Toggle("Check for updates automatically", isOn: Binding(
+                    get: { Updater.shared.automaticallyChecks },
+                    set: { Updater.shared.automaticallyChecks = $0 }))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
             OptionRow(title: "Launch at login", detail: model.loginStatus == .requiresApproval
                       ? "Waiting for approval in System Settings" : "Start Enclosure Bar when you log in") {
                 if model.loginStatus == .requiresApproval {
@@ -229,6 +245,10 @@ private struct OptionsSection: View {
             }
         }
     }
+}
+
+private var appVersion: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 }
 
 private struct OptionRow<Accessory: View>: View {

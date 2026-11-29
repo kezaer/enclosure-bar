@@ -13,6 +13,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var settings: SettingsWindow?
     private var hotKey: HotKey?
     private var barClicks: MenuBarClickMonitor?
+    private let capture = CaptureMonitor()
+    private var ruleSuspendedForCapture = false
 
     /// Running apps changed while the gate was busy; refresh the runtime rule afterwards.
     private var appsChanged = false
@@ -24,6 +26,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func updateStopping() { enclosure.isStopping = quitRequested || quitting }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Relocation.offerMoveToApplications() { return }
+        _ = Updater.shared
         AXUIElementSetMessagingTimeout(AX.system, 0.45)
         configureStatusItem()
 
@@ -32,7 +36,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let self else { return }
             pill.refresh(groups: enclosure.groups)
         }
-        enclosure.gate.onIdle = { [weak self] in self?.handleDeferredWork() }
+        enclosure.gate.onIdle = { [weak self] in
+            self?.handleDeferredWork()
+            self?.updateCaptureMonitor()
+        }
+        capture.onChange = { [weak self] capturing in self?.captureChanged(capturing) }
 
         hotKey = HotKey.optionSpace { [weak self] in self?.togglePill() }
         if hotKey == nil { statusItem.button?.toolTip = "Enclosure Bar — ⌥Space is in use by another app" }
@@ -60,6 +68,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         button.imagePosition = .imageOnly
 
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Hide Menu Bar Icon", action: #selector(hideStatusIcon), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
@@ -68,11 +77,29 @@ final class AppController: NSObject, NSApplicationDelegate {
         applyPreferences()
     }
 
+    /// Watches the microphone and camera only while a hiding rule could hide
+    /// macOS's recording indicator.
+    private func updateCaptureMonitor() {
+        capture.setRunning(preferences.revealsDuringCapture && enclosure.hasRuntimeRule)
+        captureChanged(capture.isCapturing)
+    }
+
+    /// Only acts on a change, so the gate's idle callback can't loop.
+    private func captureChanged(_ capturing: Bool) {
+        let suspend = capturing && preferences.revealsDuringCapture
+        guard suspend != ruleSuspendedForCapture else { return }
+        ruleSuspendedForCapture = suspend
+        enclosure.perform { [enclosure] in try await enclosure.setCaptureActive(suspend) }
+    }
+
     private func applyPreferences() {
+        updateCaptureMonitor()
         statusItem.button?.image = preferences.iconStyle.image
         statusItem.length = preferences.iconStyle.itemLength
         statusItem.isVisible = preferences.showsStatusIcon
     }
+
+    @objc private func checkForUpdates() { Updater.shared.checkForUpdates() }
 
     @objc private func hideStatusIcon() {
         preferences.showsStatusIcon = false

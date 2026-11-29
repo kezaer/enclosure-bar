@@ -5,13 +5,13 @@
 	<key>CFBundleExecutable</key>
 	<string>enclosure-bar</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.user.enclosure-bar</string>
+	<string>io.github.kezaer.enclosure-bar</string>
 	<key>CFBundleName</key>
 	<string>Enclosure Bar</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.0.0</string>
 	<key>CFBundleVersion</key>
 	<string>1.0</string>
 	<key>LSMinimumSystemVersion</key>
@@ -20,5 +20,13 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 Nikolai Fateev. Licensed under GPL-3.0.</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/kezaer/enclosure-bar/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>HDqVbvoPlhbI2raDFwntyTwRu12zJJjndnyG2wrvHfI=</string>
 </dict>
 </plist>

@@ -76,10 +76,17 @@ final class Preferences {
 
     private static let showIconKey = "ShowStatusIcon"
     private static let iconStyleKey = "StatusIconStyle"
+    private static let captureKey = "RevealDuringCapture"
 
     /// When false, the pill opens only from an empty spot in the menu bar or ⌥Space.
     var showsStatusIcon: Bool {
         didSet { UserDefaults.standard.set(showsStatusIcon, forKey: Self.showIconKey); onChange() }
+    }
+
+    /// Lift the hiding rule while a microphone or camera is in use, so macOS can
+    /// show which app is recording.
+    var revealsDuringCapture: Bool {
+        didSet { UserDefaults.standard.set(revealsDuringCapture, forKey: Self.captureKey); onChange() }
     }
 
     var iconStyle: StatusIconStyle {
@@ -92,5 +99,6 @@ final class Preferences {
         let defaults = UserDefaults.standard
         showsStatusIcon = defaults.object(forKey: Self.showIconKey) as? Bool ?? true
         iconStyle = defaults.string(forKey: Self.iconStyleKey).flatMap(StatusIconStyle.init) ?? .middleDot
+        revealsDuringCapture = defaults.object(forKey: Self.captureKey) as? Bool ?? true
     }
 }
