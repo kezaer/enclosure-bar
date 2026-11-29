@@ -220,14 +220,10 @@ private struct OptionsSection: View {
                     .controlSize(.small)
                     .labelsHidden()
             }
-            OptionRow(title: "Icon previews", detail: model.screenCaptureGranted
-                      ? "Showing the real menu bar icons" : "Allow Screen Recording to show the real icons") {
-                if model.screenCaptureGranted {
-                    Label("On", systemImage: "checkmark.circle.fill")
-                        .labelStyle(.titleAndIcon)
-                        .foregroundStyle(.green)
-                        .font(.callout)
-                } else {
+            // Screen Recording lets the app capture the real menu bar icons.
+            // Only worth a row while it is missing.
+            if !model.screenCaptureGranted {
+                OptionRow(title: "Show real icons", detail: "Allow Screen Recording so Enclosure Bar can show the actual menu bar icons") {
                     Button("Allow…") { model.requestScreenCapture() }
                 }
             }

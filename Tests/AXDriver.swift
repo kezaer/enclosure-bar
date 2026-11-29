@@ -69,8 +69,8 @@ case "bar":  // bundle ids of real menu bar items, left to right
             items.append((f.minX, id == "com.apple.MenuBarAgent" ? str(e, "AXIdentifier") : id))
         }
     }
-    var seen = Set<String>()
-    print(items.sorted { $0.0 < $1.0 }.map(\.1).filter { seen.insert($0).inserted }.joined(separator: " "))
+    // Every item, so apps with several buttons (Kilobat) appear once per button.
+    print(items.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: " "))
 case "space":
     print(SLSGetActiveSpace(SLSMainConnectionID()))
 default:

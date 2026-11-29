@@ -24,14 +24,24 @@ $T toSpace $SPACE >/dev/null
 check "user stays on their Space" '[ "$($T space)" = "$HOME_SPACE" ]'
 check "style buttons are named" '$T tree | grep -q "AXRadioButton id= label=Ring"'
 check "decorative symbols hidden" '! $T tree | grep -q "Rectangle"'
+check "permission row hidden while Screen Recording is granted" '! $T tree | grep -q "Show real icons"'
 check "locked item has no move actions" '! $T tree | grep "id=com.apple.menuextra.clock" | grep -q "Move"'
 
-$T act com.apple.TextInputMenuAgent "Move Left" >/dev/null; wait_idle 6
-check "Move Left reorders the settings row" 'shown | grep -q "TextInputMenuAgent com.tw93.MoleApp"'
-check "Move Left reorders the real menu bar" '$T bar | grep -q "TextInputMenuAgent com.tw93.MoleApp"'
-$T act com.apple.TextInputMenuAgent "Move Right" >/dev/null; wait_idle 6
-check "Move Right reorders the settings row" 'shown | grep -q "MoleApp com.apple.TextInputMenuAgent"'
-check "Move Right reorders the real menu bar" '$T bar | grep -q "MoleApp com.apple.TextInputMenuAgent"'
+# Reorder Input Menu one step left and back, relative to whatever is left of it now.
+ITEM=com.apple.TextInputMenuAgent
+LEFT=$(shown | tr ' ' '\n' | grep -B1 -x "$ITEM" | head -1)
+LEFT_APP=${LEFT%%/*}
+# True if the last bar item of app $1 comes before the last of app $2.
+before_in_bar() {
+    local order; order=$($T bar | tr ' ' '\n')
+    [ "$(echo "$order" | grep -n -x "$1" | tail -1 | cut -d: -f1)" -lt "$(echo "$order" | grep -n -x "$2" | tail -1 | cut -d: -f1)" ]
+}
+$T act $ITEM "Move Left" >/dev/null; wait_idle 6
+check "Move Left reorders the settings row" 'shown | grep -q "$ITEM $LEFT"'
+check "Move Left reorders the real menu bar" 'before_in_bar $ITEM $LEFT_APP'
+$T act $ITEM "Move Right" >/dev/null; wait_idle 6
+check "Move Right reorders the settings row" 'shown | grep -q "$LEFT $ITEM"'
+check "Move Right reorders the real menu bar" 'before_in_bar $LEFT_APP $ITEM'
 
 $T act com.tw93.MoleApp >/dev/null; wait_idle 5
 check "press hides Mole in settings" 'hidden | grep -q MoleApp'

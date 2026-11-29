@@ -91,6 +91,6 @@ final class Preferences {
     private init() {
         let defaults = UserDefaults.standard
         showsStatusIcon = defaults.object(forKey: Self.showIconKey) as? Bool ?? true
-        iconStyle = defaults.string(forKey: Self.iconStyleKey).flatMap(StatusIconStyle.init) ?? .dot
+        iconStyle = defaults.string(forKey: Self.iconStyleKey).flatMap(StatusIconStyle.init) ?? .middleDot
     }
 }
