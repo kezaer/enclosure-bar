@@ -183,7 +183,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "OK")
         let needsAccess = !AXIsProcessTrusted()
         if needsAccess { alert.addButton(withTitle: "Open Device Control Settings") }
-        NSApp.activate()
+        EBActivateApp()
         if alert.runModal() == .alertSecondButtonReturn && needsAccess {
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(options)

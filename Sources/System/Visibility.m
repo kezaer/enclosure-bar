@@ -1,5 +1,13 @@
 #import "Visibility.h"
 #import <dlfcn.h>
+#import <AppKit/AppKit.h>
+
+void EBActivateApp(void) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [NSApp activateIgnoringOtherApps:YES];
+#pragma clang diagnostic pop
+}
 
 // Resolve the macOS 27 menu bar service at runtime. Other visibility controls
 // remain available if a future macOS version changes its interface.

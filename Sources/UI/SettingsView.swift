@@ -49,7 +49,7 @@ private struct RowCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: symbol).foregroundStyle(.secondary)
+                Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true)
                 Text(title).font(.headline)
                 Text("\(ids.count)")
                     .font(.caption.monospacedDigit())
@@ -116,7 +116,15 @@ private struct Tile: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.name)
             .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier(item.id)
             .accessibilityAction { model.toggle(item.id) }
+            .accessibilityActions {
+                if !isLocked {
+                    Button("Move to Other Row") { model.toggle(item.id) }
+                    Button("Move Left") { model.nudge(item.id, by: -1) }
+                    Button("Move Right") { model.nudge(item.id, by: 1) }
+                }
+            }
     }
 }
 
@@ -180,7 +188,10 @@ private struct OptionsSection: View {
                 if preferences.showsStatusIcon {
                     Picker("Icon style", selection: $preferences.iconStyle) {
                         ForEach(StatusIconStyle.allCases) { style in
-                            Image(nsImage: style.image).help(style.name).tag(style)
+                            Image(nsImage: style.image)
+                                .accessibilityLabel(style.name)
+                                .help(style.name)
+                                .tag(style)
                         }
                     }
                     .pickerStyle(.segmented)

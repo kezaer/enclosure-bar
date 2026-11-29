@@ -20,3 +20,13 @@ The script produces `EnclosureBar.app` in the project directory. It reuses the s
 - `Sources/Model` — persisted selection (`Group`, `Glyph`, `Store`).
 - `Sources/System` — menu bar access: Accessibility helpers, the live item inventory, System Settings → Menu Bar switches, Kilobat's per-button preferences, the runtime visibility service, menu bar reordering and the blank-bar click monitor.
 - `Sources/UI` — the pill, the Settings window, and `IconRenderer`, which strips the menu bar background from captured icons so they adapt to light and dark appearance.
+
+## Tests
+
+`Tests/run-ax-tests.sh` drives the installed app through Accessibility only: it opens Settings, moves the window to another desktop so it stays out of your way, and checks reordering, hiding and showing, the icon options and Done against both the Settings rows and the real menu bar. Pass the managed space id of another desktop:
+
+```sh
+SPACE=280 Tests/run-ax-tests.sh
+```
+
+Reordering still moves the cursor briefly: macOS only lets apps reorder menu bar items with a Command-drag.

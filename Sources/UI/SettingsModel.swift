@@ -127,6 +127,19 @@ final class SettingsModel {
         move(item, toHidden: toHidden, before: toHidden ? nil : shown.first { items[$0]?.isPinned == true }, placeOnBar: false)
     }
 
+    /// Moves an item one place within its row (keyboard and Accessibility
+    /// alternative to dragging). Pinned items and the slots after them are fixed.
+    func nudge(_ id: String, by offset: Int) {
+        guard let item = items[id], !item.isPinned else { return }
+        let row: Row = hidden.contains(id) ? .hidden : .shown
+        let ids = ids(in: row)
+        guard let index = ids.firstIndex(of: id) else { return }
+        let target = index + offset
+        guard ids.indices.contains(target), items[ids[target]]?.isPinned != true else { return }
+        let anchor = offset < 0 ? ids[target] : (target + 1 < ids.count ? ids[target + 1] : nil)
+        move(item, toHidden: row == .hidden, before: anchor, placeOnBar: true)
+    }
+
     func dragChanged(_ id: String, to location: CGPoint) {
         guard let item = items[id], !item.isPinned else { return }
         var drag = drag ?? Drag(item: item, location: location, target: nil, before: nil, refused: false)
