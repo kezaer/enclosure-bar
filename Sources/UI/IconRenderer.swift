@@ -25,13 +25,14 @@ enum IconRenderer {
         "com.apple.menuextra.battery": "battery.75percent", "com.apple.menuextra.wifi": "wifi",
         "com.apple.menuextra.clock": "clock", "com.apple.menuextra.controlcenter": "switch.2",
         "com.apple.menuextra.sound": "speaker.wave.2.fill", "com.apple.menuextra.bluetooth": "bluetooth",
-        "com.apple.TextInputMenuAgent": "keyboard", "com.user.enclosure-bar": "capsule.on.rectangle",
+        "com.apple.TextInputMenuAgent": "keyboard",
         Kilobat.id(for: "mainMenuVisible"): "waveform.path.ecg",
         Kilobat.id(for: "wifiMenuVisible"): "personalhotspot",
         Kilobat.id(for: "awakeMenuVisible"): "cup.and.saucer",
     ]
 
     static func fallback(for group: Group) -> NSImage {
+        if group.id == Bundle.main.bundleIdentifier { return Preferences.shared.iconStyle.image }
         if let name = symbols[group.id],
            let symbol = NSImage(systemSymbolName: name, accessibilityDescription: group.displayName)?
                .withSymbolConfiguration(.init(pointSize: 14, weight: .medium)) {

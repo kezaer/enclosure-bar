@@ -110,7 +110,7 @@ private struct Tile: View {
                     .onChanged { model.dragChanged(item.id, to: $0.location) }
                     .onEnded { _ in model.dragEnded() }
             )
-            .help(isLocked ? "\(item.name) — \(item.note ?? "Stays at the end of the menu bar")" : item.name)
+            .help(isLocked ? "\(item.name) — \(item.note ?? "Stays in the menu bar")" : item.name)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.name)
             .accessibilityAddTraits(.isButton)
@@ -123,32 +123,19 @@ private struct TileLabel: View {
     var highlighted = false
 
     var body: some View {
-        HStack(spacing: 7) {
-            MenuIcon(image: item.icon, maxHeight: 16, maxWidth: 72)
-            Text(item.name)
-                .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: 150, alignment: .leading)
-                .fixedSize()
-            if item.isPinned || item.note != nil {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+        MenuIcon(image: item.icon, maxHeight: 16, maxWidth: 96)
+            .padding(.horizontal, 10)
+            .frame(minWidth: 38, minHeight: 32)
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor).opacity(highlighted ? 1 : 0.85))
+                    .shadow(color: .black.opacity(0.08), radius: 0.5, y: 0.5)
             }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(highlighted ? 1 : 0.85))
-                .shadow(color: .black.opacity(0.08), radius: 0.5, y: 0.5)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(highlighted ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.1), lineWidth: 1)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(highlighted ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.1), lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -181,9 +168,28 @@ private struct DragOverlay: View {
 
 private struct OptionsSection: View {
     @Bindable var model: SettingsModel
+    @Bindable private var preferences = Preferences.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            OptionRow(title: "Menu bar icon", detail: preferences.showsStatusIcon
+                      ? "Click it to open Enclosure Bar, right-click for options"
+                      : "Open with an empty spot in the menu bar or ⌥Space") {
+                if preferences.showsStatusIcon {
+                    Picker("Icon style", selection: $preferences.iconStyle) {
+                        ForEach(StatusIconStyle.allCases) { style in
+                            Image(nsImage: style.image).help(style.name).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                Toggle("Show menu bar icon", isOn: $preferences.showsStatusIcon)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
             OptionRow(title: "Launch at login", detail: model.loginStatus == .requiresApproval
                       ? "Waiting for approval in System Settings" : "Start Enclosure Bar when you log in") {
                 if model.loginStatus == .requiresApproval {

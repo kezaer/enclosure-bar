@@ -4,7 +4,8 @@ import AppKit
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
     private let enclosure = Enclosure()
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private let preferences = Preferences.shared
     private let menu = NSMenu()
     private lazy var pill = PillPanel(
         open: { [weak self] entry in self?.open(entry) },
@@ -52,7 +53,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func configureStatusItem() {
         statusItem.autosaveName = "Enclosure"
         guard let button = statusItem.button else { return }
-        button.image = NSImage(systemSymbolName: "capsule.on.rectangle", accessibilityDescription: "Enclosure Bar")
         button.toolTip = "Enclosure Bar — click to open, right-click for options"
         button.target = self
         button.action = #selector(statusItemClicked)
@@ -61,6 +61,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
+
+        preferences.onChange = { [weak self] in self?.applyPreferences() }
+        applyPreferences()
+    }
+
+    private func applyPreferences() {
+        statusItem.button?.image = preferences.iconStyle.image
+        statusItem.button?.imagePosition = .imageOnly
+        statusItem.length = preferences.iconStyle.image.size.width + 14
+        statusItem.isVisible = preferences.showsStatusIcon
     }
 
     // MARK: Pill
@@ -154,7 +164,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         if quitRequested {
             if settings == nil {
                 quitRequested = false
-                NSApp.terminate(nil)
+                // Terminating can wait on main-actor work (restoring the menu bar),
+                // so it must not run inside a main-queue job like this one.
+                NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
             }
         } else if appsChanged {
             appsChanged = false
