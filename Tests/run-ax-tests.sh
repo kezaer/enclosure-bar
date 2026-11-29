@@ -41,12 +41,12 @@ check "press shows Mole in settings" 'shown | grep -q MoleApp'
 check "press shows Mole in the menu bar" '$T bar | grep -q MoleApp'
 
 before=$(defaults read com.user.enclosure-bar StatusIconStyle 2>/dev/null || echo dot)
-check "six icon styles offered" '[ "$($T tree | grep -c AXRadioButton)" = 6 ]'
+check "seven icon styles offered" '[ "$($T tree | grep -c AXRadioButton)" = 7 ]'
 $T act "Middle Dot" >/dev/null; sleep 1
 check "style Middle Dot saved" '[ "$(defaults read com.user.enclosure-bar StatusIconStyle)" = middleDot ]'
 $T act Ring >/dev/null; sleep 1
 check "style Ring saved" '[ "$(defaults read com.user.enclosure-bar StatusIconStyle)" = ring ]'
-B=$(echo $before | sed 's/middleDot/Middle Dot/' | awk '{print toupper(substr($0,1,1)) substr($0,2)}'); $T act "$B" >/dev/null; sleep 1
+B=$(echo $before | sed 's/middleDot/Middle Dot/; s/verticalDots/Vertical Dots/' | awk '{print toupper(substr($0,1,1)) substr($0,2)}'); $T act "$B" >/dev/null; sleep 1
 check "style restored to $before" '[ "$(defaults read com.user.enclosure-bar StatusIconStyle)" = "$before" ]'
 
 $T act "Show menu bar icon" >/dev/null; sleep 1.5

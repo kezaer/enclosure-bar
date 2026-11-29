@@ -71,7 +71,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func applyPreferences() {
         statusItem.button?.image = preferences.iconStyle.image
         statusItem.button?.imagePosition = .imageOnly
-        statusItem.length = preferences.iconStyle.image.size.width + 14
+        statusItem.length = preferences.iconStyle.itemLength
         statusItem.isVisible = preferences.showsStatusIcon
     }
 

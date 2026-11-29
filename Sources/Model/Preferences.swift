@@ -1,48 +1,64 @@
 import AppKit
 
-/// The look of Enclosure Bar's own menu bar icon.
+/// The look of Enclosure Bar's own menu bar icon, from smallest to largest.
+/// The raw values are persisted; the case order is the order shown in Settings.
 enum StatusIconStyle: String, CaseIterable, Identifiable {
-    case dot, middleDot, ring, pill, dots, bar
+    case middleDot, dot, ring, bar, verticalDots, dots, pill
 
     var id: String { rawValue }
 
     var name: String {
         switch self {
-        case .dot: "Dot"
         case .middleDot: "Middle Dot"
+        case .dot: "Dot"
         case .ring: "Ring"
-        case .pill: "Pill"
-        case .dots: "Dots"
         case .bar: "Bar"
+        case .verticalDots: "Vertical Dots"
+        case .dots: "Dots"
+        case .pill: "Pill"
         }
     }
 
+    private var size: NSSize {
+        switch self {
+        case .middleDot: NSSize(width: 3, height: 3)
+        case .dot, .ring: NSSize(width: 8, height: 8)
+        case .bar: NSSize(width: 3, height: 12)
+        case .verticalDots: NSSize(width: 4, height: 14)
+        case .dots: NSSize(width: 14, height: 4)
+        case .pill: NSSize(width: 12, height: 6)
+        }
+    }
+
+    /// Width of the status item: the icon plus a small margin, so small icons
+    /// take less room in the menu bar.
+    var itemLength: CGFloat { max(12, size.width + 8) }
+
     /// A small template image drawn for the menu bar.
     var image: NSImage {
-        let size: NSSize = switch self {
-        case .dot, .ring: NSSize(width: 8, height: 8)
-        case .middleDot: NSSize(width: 4, height: 4)
-        case .pill: NSSize(width: 12, height: 6)
-        case .dots: NSSize(width: 14, height: 4)
-        case .bar: NSSize(width: 3, height: 12)
-        }
         let image = NSImage(size: size, flipped: false) { rect in
             NSColor.black.set()
             switch self {
-            case .dot, .middleDot:
+            case .middleDot:
+                NSBezierPath(ovalIn: rect.insetBy(dx: 0.25, dy: 0.25)).fill()
+            case .dot:
                 NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5)).fill()
             case .ring:
                 let path = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
                 path.lineWidth = 1.5
                 path.stroke()
-            case .pill:
-                NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
+            case .bar:
+                NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill()
+            case .verticalDots:
+                for i in 0..<3 {
+                    NSBezierPath(ovalIn: NSRect(x: 0, y: CGFloat(i) * 5, width: 4, height: 4)).fill()
+                }
             case .dots:
                 for i in 0..<3 {
                     NSBezierPath(ovalIn: NSRect(x: CGFloat(i) * 5, y: 0, width: 4, height: 4)).fill()
                 }
-            case .bar:
-                NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill()
+            case .pill:
+                NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
             }
             return true
         }
