@@ -61,7 +61,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         let hide = menu.addItem(withTitle: "Hide Menu Bar Icon", action: #selector(hideStatusIcon), keyEquivalent: "")
         hide.target = self
-        hide.subtitle = "Open Enclosure Bar with ⌥Space or an empty spot in the menu bar"
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
 
