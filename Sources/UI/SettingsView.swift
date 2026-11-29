@@ -132,8 +132,13 @@ private struct TileLabel: View {
     let item: SettingsItem
     var highlighted = false
 
+    /// The app's own icon follows the style picked below, live.
+    private var icon: NSImage {
+        item.group == Bundle.main.bundleIdentifier ? Preferences.shared.iconStyle.image : item.icon
+    }
+
     var body: some View {
-        MenuIcon(image: item.icon, maxHeight: 16, maxWidth: 96)
+        MenuIcon(image: icon, maxHeight: 16, maxWidth: 96)
             .padding(.horizontal, 10)
             .frame(minWidth: 38, minHeight: 32)
             .background {
