@@ -26,7 +26,6 @@ final class PillPanel {
     private static let margin: CGFloat = 18
 
     var isVisible: Bool { panel.isVisible }
-    var screen: NSScreen? { panel.screen }
 
     init(open: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void) {
         panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -42,7 +41,7 @@ final class PillPanel {
         panel.onCancel = { [weak panel] in panel?.orderOut(nil) }
     }
 
-    func update(groups: [Group]) {
+    private func update(groups: [Group]) {
         model.entries = groups.flatMap { group in
             group.glyphs.indices.map { index in
                 let glyph = group.glyphs[index]

@@ -57,10 +57,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         button.target = self
         button.action = #selector(statusItemClicked)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.imagePosition = .imageOnly
 
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
-        let hide = menu.addItem(withTitle: "Hide Menu Bar Icon", action: #selector(hideStatusIcon), keyEquivalent: "")
-        hide.target = self
+        menu.addItem(withTitle: "Hide Menu Bar Icon", action: #selector(hideStatusIcon), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
 
@@ -70,7 +70,6 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func applyPreferences() {
         statusItem.button?.image = preferences.iconStyle.image
-        statusItem.button?.imagePosition = .imageOnly
         statusItem.length = preferences.iconStyle.itemLength
         statusItem.isVisible = preferences.showsStatusIcon
     }
@@ -143,7 +142,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     }
                 }, reload: {
                     contents = try await self.enclosure.gate.run {
-                        try await self.enclosure.settingsContents(using: contents.settings)
+                        try await self.enclosure.settingsContents(using: contents.index)
                     }
                     return contents
                 })
@@ -198,7 +197,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         alert.informativeText = error.localizedDescription
         alert.addButton(withTitle: "OK")
         let needsAccess = !AXIsProcessTrusted()
-        if needsAccess { alert.addButton(withTitle: "Open Device Control Settings") }
+        if needsAccess { alert.addButton(withTitle: "Open Privacy Settings") }
         EBActivateApp()
         if alert.runModal() == .alertSecondButtonReturn && needsAccess {
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary

@@ -22,11 +22,6 @@ final class MenuBarClickMonitor {
         }) { monitors.append(local) }
     }
 
-    func invalidate() {
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors.removeAll()
-    }
-
     private func handle(_ event: NSEvent, local: Bool) {
         // CGEvent and AX share the top-left Quartz coordinate system.
         guard let point = event.cgEvent?.location else { return }

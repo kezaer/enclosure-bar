@@ -23,10 +23,15 @@ The script produces `EnclosureBar.app` in the project directory. It reuses the s
 
 ## Tests
 
-`Tests/run-ax-tests.sh` drives the installed app through Accessibility only: it opens Settings, moves the window to another desktop so it stays out of your way, and checks reordering, hiding and showing, the icon options and Done against both the Settings rows and the real menu bar. Pass the managed space id of another desktop:
+- `Tests/run-unit-tests.sh` — fast logic tests (Settings row moves, drag insertion, icon cleanup). No permissions needed; nothing in the menu bar changes.
+- `Tests/run-ax-tests.sh` — end-to-end tests of the installed app, driven only through Accessibility. Settings is moved to another desktop so the run stays out of your way. It covers reordering, hiding and showing, icon options, and that quitting restores hidden items. It puts everything back afterwards. Pass the managed space id of another desktop (see `defaults read com.apple.spaces`):
 
-```sh
-SPACE=280 Tests/run-ax-tests.sh
-```
+  ```sh
+  SPACE=280 Tests/run-ax-tests.sh
+  ```
 
-Reordering still moves the cursor briefly: macOS only lets apps reorder menu bar items with a Command-drag.
+  Reordering still moves the cursor briefly: macOS only lets apps reorder menu bar items with a Command-drag.
+
+## Release
+
+`./release.sh <version>` builds with the hardened runtime, notarizes, staples and zips the app into `dist/`; add `--publish` to tag the release and create it on GitHub. See the header of `release.sh` for the one-time signing and notarization setup.

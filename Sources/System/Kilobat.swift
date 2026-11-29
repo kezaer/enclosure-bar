@@ -54,6 +54,7 @@ enum Kilobat {
     /// diffing AX elements. Works for unlabeled or localized icons and never
     /// touches a sibling. Optionally captures the button before it disappears.
     @MainActor static func change(_ key: String, on: Bool, capture: Bool = false) async throws -> (item: Item?, glyph: Glyph?) {
+        precondition(!(capture && on), "Only a disappearing button can be captured beforehand.")
         let before = try Inventory.read()[owner]?.items ?? []
         var images = [Glyph]()
         if capture {

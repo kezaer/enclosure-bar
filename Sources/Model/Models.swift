@@ -49,6 +49,14 @@ struct Item {
     let label: String
 }
 
+extension Item {
+    /// The live item a saved glyph refers to: the only item when both sides
+    /// have one, otherwise the item with the glyph's identifier.
+    static func matching(_ glyph: Glyph, in items: [Item], glyphCount: Int) -> Item? {
+        items.count == 1 && glyphCount == 1 ? items[0] : items.first { $0.itemID == glyph.itemID }
+    }
+}
+
 struct LiveGroup {
     var record: Group
     var items: [Item]

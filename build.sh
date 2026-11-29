@@ -20,6 +20,9 @@ swiftc -swift-version 5 -O \
     $(find Sources -name '*.swift' | sort) "$obj/visibility.o" \
     -o "$bundle/Contents/MacOS/enclosure-bar"
 
-codesign --force --sign "$identity" --timestamp=none "$bundle"
+# Hardened runtime is required for notarization. Release builds also need a
+# secure timestamp, which contacts Apple's timestamp server.
+if [ "${RELEASE:-}" = 1 ]; then timestamp=--timestamp; else timestamp=--timestamp=none; fi
+codesign --force --options runtime --sign "$identity" $timestamp "$bundle"
 codesign --verify --strict "$bundle"
 echo "Built $bundle"

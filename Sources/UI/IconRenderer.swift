@@ -31,7 +31,7 @@ enum IconRenderer {
         Kilobat.id(for: "awakeMenuVisible"): "cup.and.saucer",
     ]
 
-    static func fallback(for group: Group) -> NSImage {
+    private static func fallback(for group: Group) -> NSImage {
         if group.id == Bundle.main.bundleIdentifier { return Preferences.shared.iconStyle.image }
         if let name = symbols[group.id],
            let symbol = NSImage(systemSymbolName: name, accessibilityDescription: group.displayName)?

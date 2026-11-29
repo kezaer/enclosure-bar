@@ -19,7 +19,7 @@ struct SettingsContents {
     let items: [SettingsItem]
     let groups: [String: Group]
     let hiddenGroups: [String]
-    let settings: SettingIndex
+    let index: SettingIndex
 }
 
 /// The full desired state after one edit.
@@ -32,7 +32,7 @@ struct SettingsChoice {
     let moved: Set<String>
 }
 
-enum Row: Int, CaseIterable {
+enum Row: CaseIterable {
     case shown, hidden
 }
 
@@ -148,7 +148,7 @@ final class SettingsModel {
         if let target = drag.target {
             let crossing = hidden.contains(id) != (target == .hidden)
             drag.refused = crossing && item.note != nil
-            drag.before = insertionAnchor(for: item, in: target, at: location, crossing: crossing)
+            drag.before = insertionAnchor(for: item, in: target, at: location)
         } else {
             drag.refused = false
             drag.before = nil
@@ -168,11 +168,15 @@ final class SettingsModel {
     }
 
     /// The item the dragged item would be inserted before, or nil for the end.
-    private func insertionAnchor(for item: SettingsItem, in row: Row, at point: CGPoint, crossing: Bool) -> String? {
-        let peers = ids(in: row).filter { id in
-            crossing ? items[id]?.group != item.group : id != item.id
-        }
-        return peers.first { id in
+    /// The items an insertion is positioned among: when crossing rows, the
+    /// item's whole group moves, so none of its members count.
+    private func peers(in row: Row, for item: SettingsItem) -> [String] {
+        let crossing = hidden.contains(item.id) != (row == .hidden)
+        return ids(in: row).filter { crossing ? items[$0]?.group != item.group : $0 != item.id }
+    }
+
+    private func insertionAnchor(for item: SettingsItem, in row: Row, at point: CGPoint) -> String? {
+        peers(in: row, for: item).first { id in
             if row == .shown && items[id]?.isPinned == true { return true }
             guard let frame = tileFrames[id] else { return false }
             if frame.minY > point.y { return true }  // On a later line.
@@ -184,8 +188,7 @@ final class SettingsModel {
     /// Where the insertion marker goes while dragging, in the "settings" space.
     var insertionMarker: CGRect? {
         guard let drag, let row = drag.target, !drag.refused else { return nil }
-        let crossing = hidden.contains(drag.item.id) != (row == .hidden)
-        let peers = ids(in: row).filter { crossing ? items[$0]?.group != drag.item.group : $0 != drag.item.id }
+        let peers = peers(in: row, for: drag.item)
         if let before = drag.before, let frame = tileFrames[before] {
             return CGRect(x: frame.minX - 5, y: frame.minY, width: 3, height: frame.height)
         }

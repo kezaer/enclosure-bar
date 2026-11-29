@@ -1,3 +1,4 @@
 .DS_Store
 /EnclosureBar.app/Contents/MacOS/
 /EnclosureBar.app/Contents/_CodeSignature/
+/dist/

@@ -12,7 +12,10 @@ func kids(_ e: AXUIElement) -> [AXUIElement] { attr(e, "AXChildren") as? [AXUIEl
 func actions(_ e: AXUIElement) -> [String] { var n: CFArray?; AXUIElementCopyActionNames(e, &n); return n as? [String] ?? [] }
 func label(_ e: AXUIElement) -> String { [str(e, "AXDescription"), str(e, "AXTitle"), str(e, "AXValue")].first { !$0.isEmpty } ?? "" }
 
-guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.user.enclosure-bar").first else { print("not running"); exit(1) }
+// `bar` and `space` work without the app; everything else needs it running.
+let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.user.enclosure-bar").first
+if running == nil && !["bar", "space"].contains(CommandLine.arguments.dropFirst().first ?? "") { print("not running"); exit(1) }
+let app = running ?? NSRunningApplication.current
 let root = AXUIElementCreateApplication(app.processIdentifier)
 func window() -> AXUIElement? { (attr(root, "AXWindows") as? [AXUIElement])?.first { str($0, "AXTitle") == "Enclosure Bar" } }
 func all(_ e: AXUIElement, depth: Int = 0, into out: inout [(AXUIElement, Int)]) {

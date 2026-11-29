@@ -58,8 +58,8 @@ final class Enclosure {
                                                       width: image.width, settled: image.settled)]
             }
         } else if group.isRuntime {
-            try await runtime.setExcluded(runtime.excluded.union([group.id]))
             store.state.owned.insert(group.id)
+            try await runtime.setExcluded(runtime.excluded.union([group.id]))
         } else {
             let box = try control(for: group, in: index)
             if !store.state.owned.contains(group.id) {
@@ -134,15 +134,12 @@ final class Enclosure {
     private func captureMissing(_ group: Group) async {
         guard let live = try? Inventory.read()[group.ownerID], let index = store.state.index(of: group.id) else { return }
         let candidates = group.isKilobat
-            ? MenuBarOrder.slots(in: [group.ownerID: live]).filter { $0.id == group.id }.map(\.item)
+            ? live.items.filter { Kilobat.key(for: $0).map(Kilobat.id(for:)) == group.id }
             : live.items
         for i in store.state.groups[index].glyphs.indices {
             let saved = store.state.groups[index].glyphs[i]
-            guard saved.needsCapture else { continue }
-            let item = candidates.count == 1 && group.glyphs.count == 1
-                ? candidates.first
-                : candidates.first { $0.itemID == saved.itemID }
-            guard let item else { continue }
+            guard saved.needsCapture,
+                  let item = Item.matching(saved, in: candidates, glyphCount: group.glyphs.count) else { continue }
             let image = await Inventory.snapshot(item, afterPlacement: true)
             if image.snapshot != nil, let index = store.state.index(of: group.id) {
                 store.state.groups[index].glyphs[i] = saved.withImage(of: image)
@@ -152,23 +149,22 @@ final class Enclosure {
 
     /// Briefly shows a hidden item to capture its icon. The ownership record
     /// stays in place throughout, so a crash mid-capture still restores it.
-    private func recoverPreview(_ group: Group, in settings: SettingIndex) async throws {
+    private func recoverPreview(_ group: Group, in index: SettingIndex) async throws {
         let isAvailable = group.isSystemExtra || !NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty
         guard store.state.owned.contains(group.id), revealed?.id != group.id, !isStopping,
               needsPreview(group.id), isAvailable, attemptedPreviews.insert(group.id).inserted else { return }
         defer { onGlyphsChanged() }
         do {
-            try await restore(group, in: settings)
+            try await restore(group, in: index)
             for _ in 0..<12 {
                 try await Task.sleep(for: .milliseconds(100))
                 await captureMissing(group)
                 if isStopping || !needsPreview(group.id) { break }
             }
         } catch {
-            try await hide(group, in: settings)
-            return
+            // Capture is best effort; hiding the item again is what matters.
         }
-        try await hide(group, in: settings)
+        try await hide(group, in: index)
     }
 
     /// Captures icons that are still missing while `isWanted` stays true.
@@ -178,10 +174,10 @@ final class Enclosure {
         Task {
             defer { fetchingPreviews = false }
             do {
-                let settings = try await gate.run { try await MenuSettings.load() }
                 for group in missingPreviews {
                     guard isWanted(), !isStopping else { break }
-                    try await gate.run { try await recoverPreview(group, in: settings) }
+                    // Other edits can run between turns, so read the switches each time.
+                    try await gate.run { try await recoverPreview(group, in: try await MenuSettings.load()) }
                 }
             } catch { onError(error) }
         }
@@ -196,7 +192,7 @@ final class Enclosure {
             for group in missingPreviews { try await recoverPreview(group, in: index) }
         }
         let (live, slots) = try await Task.detached(priority: .userInitiated) {
-            let live = try Inventory.pickerInventory()
+            let live = try Inventory.settingsInventory()
             return (live, MenuBarOrder.slots(in: live))
         }.value
 
@@ -235,7 +231,7 @@ final class Enclosure {
             }
         }
         let items = entries.sorted { $0.x == $1.x ? $0.item.id < $1.item.id : $0.x < $1.x }.map(\.item)
-        return SettingsContents(items: items, groups: all, hiddenGroups: store.state.groups.map(\.id), settings: index)
+        return SettingsContents(items: items, groups: all, hiddenGroups: store.state.groups.map(\.id), index: index)
     }
 
     private enum Availability {
@@ -298,10 +294,10 @@ final class Enclosure {
     private func freshIndex(for ids: Set<String>, in contents: SettingsContents) async throws -> SettingIndex {
         let stale = ids.contains { id in
             guard let group = contents.groups[id], !group.isKilobat, !group.isRuntime,
-                  let box = contents.settings.control(for: group) else { return false }
+                  let box = contents.index.control(for: group) else { return false }
             return (try? MenuSettings.isOn(box)) == nil
         }
-        return stale ? try await MenuSettings.load() : contents.settings
+        return stale ? try await MenuSettings.load() : contents.index
     }
 
     private func add(_ id: String, from contents: SettingsContents, in index: SettingIndex) async throws {
@@ -378,9 +374,7 @@ final class Enclosure {
             try await restore(group, in: index)
             for _ in 0..<22 {
                 let items = try Inventory.read()[group.ownerID]?.items ?? []
-                if let item = items.first(where: { $0.itemID == glyph.itemID }) ?? (items.count == 1 && group.glyphs.count == 1 ? items[0] : nil) {
-                    return item
-                }
+                if let item = Item.matching(glyph, in: items, glyphCount: group.glyphs.count) { return item }
                 try await Task.sleep(for: .milliseconds(100))
             }
         }
@@ -460,7 +454,9 @@ final class Enclosure {
         revealWatch?.cancel()
         revealWatch = nil
         guard let group = revealed else { return }
-        try await hide(group, in: try await MenuSettings.load())
+        // Clear first: if hiding fails, the item simply stays visible (and is
+        // still restored on quit) instead of blocking every later action.
         revealed = nil
+        try await hide(group, in: try await MenuSettings.load())
     }
 }

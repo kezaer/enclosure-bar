@@ -11,7 +11,7 @@ final class RuntimeVisibility {
 
     static var isSupported: Bool { EBVisibility.isSupported() }
 
-    func clear() {
+    private func clear() {
         service.clear()
         applied = nil
         excluded.removeAll()

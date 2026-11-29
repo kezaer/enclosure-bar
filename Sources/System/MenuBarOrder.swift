@@ -2,7 +2,8 @@ import AppKit
 
 /// A status item's identity and position, captured together on one AX pass.
 /// Reading our own remote status view synchronously on the main thread can
-/// deadlock, so this runs off the main actor.
+/// deadlock, so callers that include the app's own item (`includeOwn`) build
+/// slots off the main actor.
 struct BarSlot {
     let id: String
     let item: Item

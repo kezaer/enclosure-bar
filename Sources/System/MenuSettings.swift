@@ -67,7 +67,7 @@ enum MenuSettings {
 
     /// Opens the Menu Bar pane in the background if needed and indexes its switches.
     @MainActor static func load() async throws -> SettingIndex {
-        guard AXIsProcessTrusted() else { throw BarError("Enclosure Bar needs Accessibility access to change Menu Bar switches.") }
+        guard AXIsProcessTrusted() else { throw BarError(AX.permissionHint) }
         if let current = read() { return current }
         guard let settingsApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             throw BarError("System Settings is unavailable.")

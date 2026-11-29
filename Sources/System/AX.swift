@@ -11,6 +11,8 @@ struct BarError: LocalizedError {
 enum AX {
     static let system = AXUIElementCreateSystemWide()
     static let buttonRoles: Set<String> = ["AXMenuBarItem", "AXButton", "AXMenuButton"]
+    /// Where the user grants Accessibility access on this macOS version.
+    static let permissionHint = "Enable Enclosure Bar in System Settings → Privacy & Security → Device Control and Data Access, then try again."
 
     static func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         var value: CFTypeRef?

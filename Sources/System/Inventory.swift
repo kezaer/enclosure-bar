@@ -16,7 +16,7 @@ enum Inventory {
     /// owning app, even when its icon has moved into the system overflow.
     static func bars(includeOwn: Bool) throws -> [NativeBar] {
         guard AXIsProcessTrusted() else {
-            throw BarError("Enable Enclosure Bar in System Settings → Privacy & Security → Device Control and Data Access, then try again.")
+            throw BarError(AX.permissionHint)
         }
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: agentID).first else {
             throw BarError("The macOS menu bar is unavailable.")
@@ -48,9 +48,7 @@ enum Inventory {
                 var group = groups[id] ?? LiveGroup(
                     record: Group(id: id, name: name, settingsNames: settingsNames(for: app, name: name, owner: owner), glyphs: []),
                     items: [])
-                // Many apps only provide a changing status description, so keep it out of the identity.
-                let itemID = identifier.isEmpty || group.items.contains(where: { $0.itemID == identifier })
-                    ? "#\(group.items.count)" : identifier
+                let itemID = uniqueID(identifier, among: group.items)
                 let title = AX.string(e, "AXTitle")
                 let label = !description.isEmpty ? description : (title.isEmpty ? name : title)
                 group.items.append(Item(element: e, itemID: itemID, label: label))
@@ -66,6 +64,13 @@ enum Inventory {
             if a.placedCount != b.placedCount { return a.placedCount > b.placedCount }
             return primary.contains(a.frame) && !primary.contains(b.frame)
         }
+    }
+
+    /// The item's identifier, or its position when the identifier is missing or
+    /// repeated. Many apps only provide a changing status description, so that
+    /// never becomes part of the identity.
+    private static func uniqueID(_ identifier: String, among items: [Item]) -> String {
+        identifier.isEmpty || items.contains(where: { $0.itemID == identifier }) ? "#\(items.count)" : identifier
     }
 
     private static func settingsNames(for app: NSRunningApplication, name: String, owner: String) -> [String] {
@@ -93,21 +98,18 @@ enum Inventory {
         AXUIElementSetMessagingTimeout(owner, 0.12)
         guard let bar = AX.element(owner, "AXExtrasMenuBar") else { return nil }
         let name = app.localizedName ?? id
-        var group = LiveGroup(record: Group(id: id, name: name,
-                                            settingsNames: [id, name, app.bundleURL?.deletingPathExtension().lastPathComponent ?? name],
-                                            glyphs: []),
+        var group = LiveGroup(record: Group(id: id, name: name, settingsNames: settingsNames(for: app, name: name, owner: id), glyphs: []),
                               items: [])
         for e in AX.children(bar) where AX.role(e) == "AXMenuBarItem" {
             let identifier = AX.string(e, "AXIdentifier")
             let label = [AX.string(e, "AXDescription"), AX.string(e, "AXTitle")].first { !$0.isEmpty } ?? name
-            let unique = !identifier.isEmpty && !group.items.contains { $0.itemID == identifier }
-            group.items.append(Item(element: e, itemID: unique ? identifier : "#\(group.items.count)", label: label))
+            group.items.append(Item(element: e, itemID: uniqueID(identifier, among: group.items), label: label))
         }
         return group.items.isEmpty ? nil : group
     }
 
     /// The menu bar inventory plus status items another organizer has concealed.
-    static func pickerInventory() throws -> [String: LiveGroup] {
+    static func settingsInventory() throws -> [String: LiveGroup] {
         var result = try read(includeOwn: true)
         for app in NSWorkspace.shared.runningApplications {
             guard let id = app.bundleIdentifier, result[id] == nil, let extra = nativeExtras(of: app) else { continue }
