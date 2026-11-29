@@ -61,6 +61,8 @@ final class SettingsModel {
     var drag: Drag?
     var hovered: String?
 
+    /// The widest the window may grow, set from the screen it opens on.
+    var maxWidth: CGFloat = 1200
     var screenCaptureGranted = false
     var loginStatus = SMAppService.Status.notRegistered
 

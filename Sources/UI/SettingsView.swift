@@ -26,7 +26,9 @@ struct SettingsView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)
         }
-        .frame(width: 640)
+        // Grow to fit the longer row on one line, wrapping only on narrow screens.
+        .frame(minWidth: 640, maxWidth: model.maxWidth)
+        .fixedSize(horizontal: true, vertical: false)
         .coordinateSpace(.named(space))
         .overlay(alignment: .topLeading) { DragOverlay(model: model) }
     }
@@ -245,15 +247,21 @@ private struct Footer: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .frame(maxWidth: 460, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             } else {
                 if model.pending > 0 { ProgressView().controlSize(.small) }
-                Text(model.status)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                // An overlay, so changing hover text never resizes the window.
+                Color.clear
+                    .frame(maxWidth: .infinity, minHeight: 20)
+                    .overlay(alignment: .leading) {
+                        Text(model.status)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
             }
             Spacer(minLength: 12)
             Button("Done") { model.finish() }

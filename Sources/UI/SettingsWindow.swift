@@ -14,6 +14,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let window = makeWindow()
         self.window = window
         model.onDone = { [weak window] in window?.orderOut(nil) }
+        model.maxWidth = max(640, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
         model.refreshPermissions()
         model.load(contents)
         window.center()
