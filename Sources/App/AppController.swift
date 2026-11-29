@@ -75,7 +75,19 @@ final class AppController: NSObject, NSApplicationDelegate {
         statusItem.isVisible = preferences.showsStatusIcon
     }
 
-    @objc private func hideStatusIcon() { preferences.showsStatusIcon = false }
+    @objc private func hideStatusIcon() {
+        preferences.showsStatusIcon = false
+        let skipKey = "SkipHiddenIconNotice"
+        guard !UserDefaults.standard.bool(forKey: skipKey) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Menu Bar Icon Hidden"
+        alert.informativeText = "Open Enclosure Bar by clicking an empty spot in the menu bar or pressing ⌥Space. To show the icon again, click the settings button at the end of Enclosure Bar and turn on Menu bar icon."
+        alert.addButton(withTitle: "OK")
+        alert.showsSuppressionButton = true
+        EBActivateApp()
+        alert.runModal()
+        if alert.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: skipKey) }
+    }
 
     // MARK: Pill
 
