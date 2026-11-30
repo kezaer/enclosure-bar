@@ -70,6 +70,12 @@ func settingsTests() async {
     locked.toggle("x")
     expect(locked.shown == ["x", clock] && locked.notice == "Stays in the menu bar", "locked item refuses with a notice")
 
+    // An item that can't be hidden can still be reordered within its row.
+    let own = model([item("a"), item("self", note: "Stays in the menu bar"), item(clock)])
+    own.nudge("self", by: -1)
+    let ownMove = await nextChoice(own)
+    expect(own.shown == ["self", "a", clock] && ownMove?.moved == ["self"], "unhideable item reorders: \(own.shown)")
+
     // A multi-item group crosses rows as one.
     let multi = model([item("k|1", group: "k"), item("k|2", group: "k"), item("z")])
     multi.toggle("k|2")

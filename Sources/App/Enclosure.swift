@@ -245,6 +245,8 @@ final class Enclosure {
             for row in Kilobat.rows(kilobat) { all[row.id] = row }
         }
         for saved in store.state.groups { all[saved.id] = saved }
+        // A hidden status item keeps its Accessibility element; don't list it.
+        if !Preferences.shared.showsStatusIcon, let own = Bundle.main.bundleIdentifier { all[own] = nil }
         let selected = Set(store.state.groups.map(\.id))
 
         var entries: [(item: SettingsItem, x: CGFloat)] = []

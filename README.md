@@ -35,6 +35,8 @@ With the macOS 27 SDK and Swift toolchain installed:
 
 This fetches the pinned Sparkle release into `Vendor/` and produces `EnclosureBar.app` in the project directory. It reuses the signing identity of a previous build when available; a fresh checkout signs ad hoc. Set `SIGN_IDENTITY` to your code signing identity to keep macOS permission grants across rebuilds.
 
+To try a local build, quit Enclosure Bar and move the installed copy to the Trash before copying the new one in: macOS protects installed, notarized apps from being overwritten.
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how hiding works.
 
 ## Tests

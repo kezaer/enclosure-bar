@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1
+
+- Enclosure Bar's own menu bar icon can be reordered in Settings (drag, or Move Left / Move Right). It still can't be hidden.
+- Its tile now appears and disappears in Settings as soon as the icon is turned on or off.
+- System Settings is only opened when a system item (Wi-Fi, Sound, Spotlight…) needs its switch, not at every launch or when opening a hidden app. Settings stays usable if System Settings can't be read.
+- A copy run from outside the Applications folder no longer shows an error at launch.
+- The old pre-release settings file is removed after migrating.
+
 ## 1.0.0
 
 First public release.

@@ -117,10 +117,13 @@ check "style Ring saved" 'wait_for "[ \"\$(defaults read $BUNDLE StatusIconStyle
 style_label() { case $1 in middleDot) echo "Middle Dot" ;; verticalDots) echo "Vertical Dots" ;; *) echo "$(echo "${1:0:1}" | tr a-z A-Z)${1:1}" ;; esac; }
 "$T" act "$(style_label "${saved_style:-middleDot}")" >/dev/null
 
+check "own icon can be reordered but not hidden" '"$T" tree | grep "id=$BUNDLE " | grep -q "Move Left" && ! "$T" tree | grep "id=$BUNDLE " | grep -q "Other Row"'
 "$T" act "Show menu bar icon" >/dev/null
+check "own tile leaves the row with the icon" 'wait_for "! \"$T\" row | grep -q $BUNDLE" 8'
 check "icon toggle hides the status item" 'wait_for "! \"$T\" bar | grep -q $BUNDLE" 4'
 "$T" act "Show menu bar icon" >/dev/null
 check "icon toggle shows the status item" 'wait_for "\"$T\" bar | grep -q $BUNDLE" 4'
+check "own tile returns with the icon" 'wait_for "\"$T\" row | grep -q $BUNDLE" 8'
 
 # Quit restores hidden items; relaunch hides them again.
 if [ -n "$TOGGLE" ]; then

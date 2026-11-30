@@ -119,8 +119,10 @@ private struct Tile: View {
             .accessibilityIdentifier(item.id)
             .accessibilityAction { model.toggle(item.id) }
             .accessibilityActions {
-                if !isLocked {
-                    Button("Move to Other Row") { model.toggle(item.id) }
+                // Items that can't be hidden (Enclosure Bar's own icon) can still
+                // be reordered; only Control Center and the clock are fixed.
+                if !isLocked { Button("Move to Other Row") { model.toggle(item.id) } }
+                if !item.isPinned {
                     Button("Move Left") { model.nudge(item.id, by: -1) }
                     Button("Move Right") { model.nudge(item.id, by: 1) }
                 }
@@ -207,6 +209,8 @@ private struct OptionsSection: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .labelsHidden()
+                    // Its tile in the Menu Bar row comes and goes with it.
+                    .onChange(of: preferences.showsStatusIcon) { model.requestReload() }
             }
             OptionRow(title: "Show who is recording",
                       detail: "Hidden apps return to the menu bar while a microphone or camera is in use, so macOS can show which app is recording") {

@@ -32,6 +32,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 guard !model.isClosing else { continue }
                 do { model.updateIcons(from: try await reload()) } catch { model.showError(error.localizedDescription) }
 
+            case .reloadRows:
+                guard !model.isClosing, model.pending == 0 else { continue }
+                // Give the menu bar a moment to add or remove the item.
+                try? await Task.sleep(for: .milliseconds(600))
+                do { model.load(try await reload()) } catch { model.showError(error.localizedDescription) }
+
             case let .edit(generation, choice):
                 guard generation == model.generation else { continue }
                 // Reordering drags items in the menu bar, which takes focus

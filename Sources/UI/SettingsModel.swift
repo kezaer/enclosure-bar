@@ -44,6 +44,8 @@ final class SettingsModel {
     enum Event {
         case edit(generation: Int, SettingsChoice)
         case refreshPreviews
+        /// Re-read the rows, e.g. after Enclosure Bar's own icon appears or goes.
+        case reloadRows
     }
 
     struct Drag {
@@ -225,6 +227,11 @@ final class SettingsModel {
         notice = nil
         pending += 1
         events.continuation.yield(.edit(generation: generation, choice))
+    }
+
+    func requestReload() {
+        guard !isClosing else { return }
+        events.continuation.yield(.reloadRows)
     }
 
     func finish() {
