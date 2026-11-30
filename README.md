@@ -8,6 +8,15 @@ Requires macOS 27 or later.
 
 ## Install
 
+With [Homebrew](https://brew.sh):
+
+```sh
+brew trust kezaer/tap
+brew install --cask kezaer/tap/enclosure-bar
+```
+
+Then open it and grant the permissions in step 3. Or install by hand:
+
 1. Download `EnclosureBar-<version>.zip` from the [latest release](https://github.com/kezaer/enclosure-bar/releases/latest) and unzip it.
 2. Move **Enclosure Bar** to your Applications folder and open it. (If you open it from elsewhere, it offers to move itself: macOS only honors its hiding rule for apps in an Applications folder.)
 3. Grant the two permissions it asks for in System Settings → Privacy & Security:
@@ -53,7 +62,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how hiding works.
 ## Release
 
 1. Add a `## <version>` section to `CHANGELOG.md` and commit.
-2. Run `./release.sh <version> --publish`. It builds with the hardened runtime, notarizes and staples, zips, writes the signed Sparkle feed (`appcast.xml`), tags the version and creates the GitHub release with both files.
+2. Run `./release.sh <version> --publish`. It builds with the hardened runtime, notarizes and staples, zips, writes the signed Sparkle feed (`appcast.xml`), tags the version, creates the GitHub release with both files and updates the Homebrew cask in [kezaer/homebrew-tap](https://github.com/kezaer/homebrew-tap).
 
 The one-time signing, notarization and update-key setup is described at the top of `release.sh`. Updates only reach users while the repository's releases are public.
 

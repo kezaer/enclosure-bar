@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Menu-bar-only apps (such as Pacemark) launched while Enclosure Bar is hiding apps now appear in the menu bar. Before, they stayed hidden until another app launched or quit.
+- Install with Homebrew: `brew install --cask kezaer/tap/enclosure-bar`.
+
 ## 1.0.3
 
 - New app icon: the glass capsule, holding three menu bar items.

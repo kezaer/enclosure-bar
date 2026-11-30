@@ -3,7 +3,8 @@
 # the GitHub release.
 #
 #   ./release.sh 1.0.0            # build, sign, notarize, staple, zip, appcast into dist/1.0.0
-#   ./release.sh 1.0.0 --publish  # same, then tag v1.0.0 and upload the zip and appcast.xml
+#   ./release.sh 1.0.0 --publish  # same, then tag v1.0.0, upload the zip and appcast.xml,
+#                                 # and point the Homebrew cask (kezaer/homebrew-tap) at it
 #
 # One-time setup on the release machine:
 #   - A "Developer ID Application" certificate (SIGN_IDENTITY, default: the identity
@@ -60,4 +61,14 @@ if [ "$publish" = "--publish" ]; then
     git push origin HEAD "v$version"
     gh release create "v$version" "$zip" "$out/appcast.xml" \
         --repo "$repo" --title "Enclosure Bar $version" --notes-file "$out/EnclosureBar-$version.md"
+
+    # Homebrew: brew install --cask kezaer/tap/enclosure-bar
+    tap=$(mktemp -d)
+    gh repo clone kezaer/homebrew-tap "$tap" -- -q
+    sum=$(shasum -a 256 "$zip" | cut -d' ' -f1)
+    sed -i '' -e "s/^  version \".*\"/  version \"$version\"/" \
+              -e "s/^  sha256 \".*\"/  sha256 \"$sum\"/" "$tap/Casks/enclosure-bar.rb"
+    git -C "$tap" commit -q -am "Update Enclosure Bar to $version"
+    git -C "$tap" push -q
+    rm -rf "$tap"
 fi

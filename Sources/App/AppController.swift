@@ -18,6 +18,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// Running apps changed while the gate was busy; refresh the runtime rule afterwards.
     private var appsChanged = false
+    private var runningAppsObservation: NSKeyValueObservation?
     /// Quit was requested while work was in progress; quit once it drains.
     private var quitRequested = false { didSet { updateStopping() } }
     /// Restoring the menu bar before terminating.
@@ -45,8 +46,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         hotKey = HotKey.optionSpace { [weak self] in self?.togglePill() }
         if hotKey == nil { statusItem.button?.toolTip = "Enclosure Bar — ⌥Space is in use by another app" }
 
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(runningAppsChanged(_:)), name: name, object: nil)
+        // Watch the running apps list rather than the launch notifications:
+        // those skip menu-bar-only apps, which would then stay off the allow-list
+        // (hidden) after launching while the rule is active.
+        runningAppsObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.new, .old]) { [weak self] _, change in
+            let launched = (change.newValue ?? []).compactMap(\.bundleIdentifier)
+            let changed = !launched.isEmpty || !(change.oldValue ?? []).isEmpty
+            Task { @MainActor in
+                guard let self, changed else { return }
+                self.runningAppsChanged(launched: launched)
+            }
         }
         barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
                                         dismiss: { [weak self] in self?.pill.hide() })
@@ -186,11 +195,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Running apps
 
-    @objc private func runningAppsChanged(_ notification: Notification) {
-        if notification.name == NSWorkspace.didLaunchApplicationNotification,
-           let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
-            enclosure.appLaunched(app.bundleIdentifier)
-            if pill.isVisible { enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true } }
+    private func runningAppsChanged(launched: [String]) {
+        for id in launched { enclosure.appLaunched(id) }
+        if !launched.isEmpty, pill.isVisible {
+            enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true }
         }
         refreshRuntimeRule()
     }
