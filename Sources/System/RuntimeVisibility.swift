@@ -6,7 +6,7 @@ import AppKit
 /// process: if Enclosure Bar quits or crashes, macOS shows every app again.
 ///
 /// Measured limits (macOS 27.2, also documented by Hidden Bar):
-/// - macOS only honors the allow-list for apps inside an Applications folder.
+/// - macOS only honors the allow-list for apps inside /Applications (subfolders too, not ~/Applications).
 ///   Allowed apps elsewhere are hidden anyway, Enclosure Bar's own icon included,
 ///   so the rule is never applied while this app runs from elsewhere.
 /// - While the rule is active macOS also hides the indicator that names the app
@@ -22,10 +22,9 @@ final class RuntimeVisibility {
 
     static var isAvailable: Bool { isSupported && isInApplicationsFolder(Bundle.main.bundleURL) }
 
+    /// macOS honors the allow-list for /Applications and its subfolders, not ~/Applications.
     nonisolated static func isInApplicationsFolder(_ url: URL) -> Bool {
-        let path = url.resolvingSymlinksInPath().path
-        let roots = FileManager.default.urls(for: .applicationDirectory, in: [.localDomainMask, .userDomainMask])
-        return roots.contains { path.hasPrefix($0.resolvingSymlinksInPath().path + "/") }
+        url.resolvingSymlinksInPath().path.hasPrefix("/Applications/")
     }
 
     private func clear() {

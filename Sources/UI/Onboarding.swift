@@ -3,15 +3,25 @@ import SwiftUI
 
 @MainActor @Observable
 final class PermissionsModel {
-    private(set) var accessibility = Permissions.accessibility
-    private(set) var screenCapture = Permissions.screenCapture
+    private let readAccessibility: () -> Bool
+    private let readScreenCapture: () -> Bool
+    private(set) var accessibility: Bool
+    private(set) var screenCapture: Bool
     private var askedForAccessibility = false
     var onAccessibilityGranted: () -> Void = {}
 
+    init(accessibility: @escaping () -> Bool = { Permissions.accessibility },
+         screenCapture: @escaping () -> Bool = { Permissions.screenCapture }) {
+        readAccessibility = accessibility
+        readScreenCapture = screenCapture
+        self.accessibility = accessibility()
+        self.screenCapture = screenCapture()
+    }
+
     func refresh() {
         let wasTrusted = accessibility
-        accessibility = Permissions.accessibility
-        screenCapture = Permissions.screenCapture
+        accessibility = readAccessibility()
+        screenCapture = readScreenCapture()
         if accessibility && !wasTrusted { onAccessibilityGranted() }
     }
 

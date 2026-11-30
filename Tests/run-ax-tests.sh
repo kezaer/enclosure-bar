@@ -12,6 +12,30 @@ work=$(mktemp -d)
 T=$work/axdriver
 swiftc -O AXDriver.swift -o "$T" -F /System/Library/PrivateFrameworks -framework SkyLight || exit 1
 
+# A menu-bar-only app (no Dock icon), the kind macOS's launch notifications
+# skip. macOS only shows allowed apps from /Applications.
+PROBE_ID=$BUNDLE.test-probe
+PROBE=/Applications/EnclosureBarTestProbe.app
+mkdir -p "$PROBE/Contents/MacOS"
+swiftc -O Probe/main.swift -o "$PROBE/Contents/MacOS/probe" || exit 1
+cat > "$PROBE/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>$PROBE_ID</string>
+<key>CFBundleExecutable</key><string>probe</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+PLIST
+codesign --force --sign - "$PROBE" 2>/dev/null
+remove_probe() {
+    pkill -f "$PROBE/Contents/MacOS/probe" 2>/dev/null
+    rm -rf "$PROBE"
+    defaults delete "$PROBE_ID" 2>/dev/null
+    rm -f ~/Library/Preferences/"$PROBE_ID".plist
+}
+
 pass=0; fail=0; skip=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 skip() { echo "SKIP  $1"; skip=$((skip+1)); }
@@ -37,7 +61,7 @@ cleanup() {
     if [ -n "$saved_style" ]; then defaults write $BUNDLE StatusIconStyle "$saved_style"; else defaults delete $BUNDLE StatusIconStyle 2>/dev/null; fi
     if [ -n "$saved_icon" ]; then defaults write $BUNDLE ShowStatusIcon -bool "$([ "$saved_icon" = 1 ] && echo true || echo false)"; else defaults delete $BUNDLE ShowStatusIcon 2>/dev/null; fi
 }
-trap 'cleanup; rm -rf "$work"' EXIT
+trap 'cleanup; remove_probe; rm -rf "$work"' EXIT
 
 HOME_SPACE=$("$T" space)
 open_settings
@@ -86,6 +110,9 @@ if [ -n "$TOGGLE" ]; then
     "$T" act "$TOGGLE" >/dev/null; hidden_item=$TOGGLE; idle
     check "press hides $TOGGLE in settings" 'hidden | grep -qw "$TOGGLE"'
     check "press hides it in the menu bar" 'wait_for "! \"$T\" bar | grep -qw $TOGGLE"'
+    open -g "$PROBE"
+    check "a menu-bar-only app launched while hiding shows" 'wait_for "\"$T\" bar | grep -qF $PROBE_ID" 10'
+    pkill -f "$PROBE/Contents/MacOS/probe"
     "$T" act "$TOGGLE" >/dev/null; hidden_item=; idle
     check "press shows it in settings" 'shown | grep -qw "$TOGGLE"'
     check "press shows it in the menu bar" 'wait_for "\"$T\" bar | grep -qw $TOGGLE"'

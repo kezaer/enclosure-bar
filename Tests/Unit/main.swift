@@ -118,7 +118,7 @@ func relocationTests() {
     let check = RuntimeVisibility.isInApplicationsFolder
     expect(check(URL(fileURLWithPath: "/Applications/EnclosureBar.app")), "/Applications counts")
     expect(check(URL(fileURLWithPath: "/Applications/Utilities/EnclosureBar.app")), "subfolders count")
-    expect(check(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/EnclosureBar.app")), "~/Applications counts")
+    expect(!check(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/EnclosureBar.app")), "~/Applications does not")
     expect(!check(URL(fileURLWithPath: "/Users/someone/Downloads/EnclosureBar.app")), "Downloads does not")
     expect(!check(URL(fileURLWithPath: "/ApplicationsOld/EnclosureBar.app")), "a lookalike prefix does not")
 }
@@ -138,7 +138,22 @@ func diagnosticsLogTests() {
            "log drops the oldest lines first")
 }
 
+@MainActor
+func permissionsTests() {
+    var trusted = false
+    var grants = 0
+    let permissions = PermissionsModel(accessibility: { trusted }, screenCapture: { false })
+    permissions.onAccessibilityGranted = { grants += 1 }
+    permissions.refresh()
+    expect(grants == 0 && !permissions.accessibility, "no grant while Accessibility is off")
+    trusted = true
+    permissions.refresh()
+    permissions.refresh()
+    expect(grants == 1 && permissions.accessibility, "granting is noticed exactly once: \(grants)")
+}
+
 await settingsTests()
+permissionsTests()
 diagnosticsLogTests()
 inventoryTests()
 relocationTests()
