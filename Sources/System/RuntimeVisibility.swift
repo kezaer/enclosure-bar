@@ -27,6 +27,15 @@ final class RuntimeVisibility {
         url.resolvingSymlinksInPath().path.hasPrefix("/Applications/")
     }
 
+    /// Whether macOS hides this app's menu bar items while the rule is active,
+    /// whatever the rule allows. macOS's own apps live under /System.
+    nonisolated static func isOutsideAllowList(_ app: NSRunningApplication) -> Bool {
+        guard let url = app.bundleURL else { return false }
+        return !isInApplicationsFolder(url) && !url.resolvingSymlinksInPath().path.hasPrefix("/System/")
+    }
+
+    var isActive: Bool { !excluded.isEmpty && !isSuspended }
+
     private func clear() {
         service.clear()
         applied = nil

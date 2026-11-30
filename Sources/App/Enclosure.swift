@@ -5,6 +5,8 @@ final class Enclosure {
     let store = Store()
     let gate = SerialGate()
     private let runtime = RuntimeVisibility()
+    /// Apps whose items were in the menu bar at some point this session.
+    private var seenInBar = Set<String>()
 
     private var revealed: Group?
     private var revealWatch: Task<Void, Never>?
@@ -209,6 +211,12 @@ final class Enclosure {
             return (live, MenuBarOrder.slots(in: live))
         }.value
 
+        let placed = Set(slots.compactMap { NSRunningApplication(processIdentifier: AX.pid($0.item.element))?.bundleIdentifier })
+        seenInBar.formUnion(placed)
+        if runtime.isActive, let concealed = concealedOutsideApplications(placed: placed) {
+            notice = [notice, concealed].compactMap { $0 }.joined(separator: " ")
+        }
+
         var all = live.mapValues(\.record)
         let kilobat = all.removeValue(forKey: Kilobat.owner)
             ?? (Kilobat.isRunning ? Group(id: Kilobat.owner, name: "Kilobat", settingsNames: ["Kilobat"], glyphs: []) : nil)
@@ -247,6 +255,29 @@ final class Enclosure {
         }
         let items = entries.sorted { $0.x == $1.x ? $0.item.id < $1.item.id : $0.x < $1.x }.map(\.item)
         return SettingsContents(items: items, groups: all, hiddenGroups: store.state.groups.map(\.id), index: index, notice: notice)
+    }
+
+    /// Apps whose items macOS keeps out of the menu bar while the rule is
+    /// active, because they run from outside /Applications. A hidden item leaves
+    /// no trace, so this counts menu-bar-only apps and apps seen in the bar before.
+    private func concealedOutsideApplications(placed: Set<String>) -> String? {
+        let hidden = Set(store.state.groups.map(\.id))
+        let names = NSWorkspace.shared.runningApplications.filter { app in
+            guard let id = app.bundleIdentifier, !hidden.contains(id), !placed.contains(id),
+                  RuntimeVisibility.isOutsideAllowList(app) else { return false }
+            return seenInBar.contains(id) || Self.isStandaloneMenuBarApp(app)
+        }.map { $0.localizedName ?? $0.bundleIdentifier ?? "?" }
+        guard !names.isEmpty else { return nil }
+        let list = ListFormatter.localizedString(byJoining: Set(names).sorted())
+        return "macOS hides \(list): apps outside Applications can’t show while Enclosure Bar hides apps."
+    }
+
+    /// A menu-bar-only app installed on its own: not a helper inside another
+    /// app or a Library folder, and not part of macOS.
+    private static func isStandaloneMenuBarApp(_ app: NSRunningApplication) -> Bool {
+        guard app.activationPolicy == .accessory, let id = app.bundleIdentifier, !id.hasPrefix("com.apple."),
+              let path = app.bundleURL?.resolvingSymlinksInPath().path else { return false }
+        return !path.contains("/Library/") && !URL(fileURLWithPath: path).deletingLastPathComponent().path.contains(".app/")
     }
 
     private enum Availability {

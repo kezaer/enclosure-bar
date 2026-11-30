@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.10
+
+- Settings names menu bar apps that macOS hides because they run from outside Applications, which it does whenever Enclosure Bar is hiding apps.
+
 ## 1.0.9
 
 - Enclosure Bar only hides apps when it runs from /Applications (or a folder inside it). macOS ignores its rule in ~/Applications, where Enclosure Bar would have hidden its own icon.

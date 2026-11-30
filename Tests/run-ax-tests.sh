@@ -31,7 +31,7 @@ PLIST
 codesign --force --sign - "$PROBE" 2>/dev/null
 remove_probe() {
     pkill -f "$PROBE/Contents/MacOS/probe" 2>/dev/null
-    rm -rf "$PROBE"
+    rm -rf "$PROBE" "${USER_PROBE:-/nonexistent}"
     defaults delete "$PROBE_ID" 2>/dev/null
     rm -f ~/Library/Preferences/"$PROBE_ID".plist
 }
@@ -113,6 +113,14 @@ if [ -n "$TOGGLE" ]; then
     open -g "$PROBE"
     check "a menu-bar-only app launched while hiding shows" 'wait_for "\"$T\" bar | grep -qF $PROBE_ID" 10'
     pkill -f "$PROBE/Contents/MacOS/probe"
+    # macOS hides it from ~/Applications whatever the rule allows; Settings says so.
+    USER_PROBE=~/Applications/EnclosureBarTestProbe.app
+    wait_for '! pgrep -f "$PROBE/Contents/MacOS/probe" >/dev/null' 5
+    mkdir -p ~/Applications && ditto "$PROBE" "$USER_PROBE" && open -g "$USER_PROBE"
+    "$T" act Done >/dev/null; wait_for '! settings_open' 4
+    open_settings
+    check "settings names an app hidden for running outside Applications" 'wait_for "\"$T\" tree | grep -q \"macOS hides\"" 10'
+    pkill -f "$USER_PROBE/Contents/MacOS/probe"
     "$T" act "$TOGGLE" >/dev/null; hidden_item=; idle
     check "press shows it in settings" 'shown | grep -qw "$TOGGLE"'
     check "press shows it in the menu bar" 'wait_for "\"$T\" bar | grep -qw $TOGGLE"'
