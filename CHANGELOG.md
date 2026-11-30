@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.8
+
+- A new installer window: drag Enclosure Bar into the enclosure.
+- Closing the welcome window after allowing Accessibility now applies your saved choices, like Continue does.
+- Copy Diagnostics waits for menu bar changes in progress, so its report never catches an item mid-move.
+
 ## 1.0.7
 
 - With Keyboard navigation turned on, Enclosure Bar no longer opens with a focus ring around its first icon. Tab still moves to the icons.

@@ -1,0 +1,33 @@
+# Development
+
+## Build
+
+With the macOS 27 SDK and Swift toolchain installed:
+
+```sh
+./build.sh
+```
+
+This fetches the pinned Sparkle release into `Vendor/` and produces `EnclosureBar.app` in the project directory. It reuses the signing identity of a previous build when available; a fresh checkout signs ad hoc. Set `SIGN_IDENTITY` to your code signing identity to keep macOS permission grants across rebuilds.
+
+To try a local build, quit Enclosure Bar and move the installed copy to the Trash before copying the new one in: macOS protects installed, notarized apps from being overwritten.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how hiding works.
+
+## Tests
+
+- `Tests/run-unit-tests.sh` — fast logic tests (Settings row moves, drag insertion, icon cleanup). No permissions needed; nothing in the menu bar changes.
+- `Tests/run-ax-tests.sh` — end-to-end tests of the installed app, driven only through Accessibility. Settings is moved to another desktop so the run stays out of your way. It covers reordering, hiding and showing, icon options, and that quitting restores hidden items, and it puts everything back afterwards. Pass the managed space id of another desktop (see `defaults read com.apple.spaces`):
+
+  ```sh
+  SPACE=280 Tests/run-ax-tests.sh
+  ```
+
+  Reordering still moves the cursor briefly: macOS only lets apps reorder menu bar items with a Command-drag.
+
+## Release
+
+1. Add a `## <version>` section to `CHANGELOG.md` and commit.
+2. Run `./release.sh <version> --publish`. It builds with the hardened runtime, notarizes and staples, zips, makes the disk image (`make-dmg.sh`), writes the signed Sparkle feed (`appcast.xml`), tags the version, creates the GitHub release with all three files and updates the Homebrew cask in [kezaer/homebrew-tap](https://github.com/kezaer/homebrew-tap) (`bump-cask.sh`, safe to re-run if that step fails).
+
+The one-time signing, notarization and update-key setup is described at the top of `release.sh`. Updates only reach users while the repository's releases are public.
