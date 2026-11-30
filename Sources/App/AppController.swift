@@ -24,6 +24,12 @@ final class AppController: NSObject, NSApplicationDelegate {
 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Sparkle's windows show NSImageNameApplicationIcon, which can come back
+        // generic right after the app was replaced on disk.
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
+            NSApp.applicationIconImage = icon
+        }
+        configureMainMenu()
         if Relocation.offerMoveToApplications() == .relaunching { return }
         _ = Updater.shared
         AXUIElementSetMessagingTimeout(AX.system, 0.45)
@@ -81,6 +87,27 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard savedChoicesPending, Permissions.accessibility else { return }
         savedChoicesPending = false
         enclosure.perform { [enclosure] in try await enclosure.applySaved() }
+    }
+
+    /// The menu bar while Settings is open and Enclosure Bar is in the Dock.
+    private func configureMainMenu() {
+        let main = NSMenu()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Enclosure Bar", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Enclosure Bar", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        for (title, menu) in [("Enclosure Bar", appMenu), ("Window", windowMenu)] {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = menu
+            main.addItem(item)
+        }
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = windowMenu
     }
 
     private func configureStatusItem() {

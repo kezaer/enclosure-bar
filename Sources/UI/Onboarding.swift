@@ -69,6 +69,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.model.refresh() }
         }
+        DockPresence.show(for: self)
         EBActivateApp()
         window.makeKeyAndOrderFront(nil)
     }
@@ -83,6 +84,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         timer = nil
         window?.orderOut(nil)
         window = nil
+        DockPresence.hide(for: self)
     }
 
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }

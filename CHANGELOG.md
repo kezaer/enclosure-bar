@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.11
+
+- While Settings or the welcome window is open, Enclosure Bar appears in the Dock and in ⌘Tab, with its own menu, so a window behind other apps is easy to bring back. It leaves the Dock when they close.
+- The update windows show the Enclosure Bar icon instead of a blank one.
+
 ## 1.0.10
 
 - Settings names menu bar apps that macOS hides because they run from outside Applications, which it does whenever Enclosure Bar is hiding apps.

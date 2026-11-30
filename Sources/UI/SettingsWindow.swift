@@ -12,16 +12,21 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
              diagnostics: @escaping () async -> String) async throws {
         let window = makeWindow()
         self.window = window
-        model.onDone = { [weak window] in window?.orderOut(nil) }
+        model.onDone = { [weak self, weak window] in
+            window?.orderOut(nil)
+            if let self { DockPresence.hide(for: self) }
+        }
         model.makeDiagnostics = diagnostics
         model.maxWidth = max(640, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
         model.refreshPermissions()
         model.load(contents)
         window.center()
+        DockPresence.show(for: self)
         bringForward()
         defer {
             window.orderOut(nil)
             self.window = nil
+            DockPresence.hide(for: self)
         }
 
         for await event in model.events.stream {
