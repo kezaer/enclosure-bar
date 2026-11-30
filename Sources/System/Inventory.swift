@@ -53,7 +53,7 @@ enum Inventory {
                 let label = !description.isEmpty ? description : (title.isEmpty ? name : title)
                 group.items.append(Item(element: e, itemID: itemID, label: label))
                 groups[id] = group
-                if frame.intersects(AX.frame(e)) { placedCount += 1 }
+                if isPlaced(AX.frame(e), in: frame) { placedCount += 1 }
             }
             bars.append(NativeBar(frame: frame, groups: groups, placedCount: placedCount))
         }
@@ -64,6 +64,13 @@ enum Inventory {
             if a.placedCount != b.placedCount { return a.placedCount > b.placedCount }
             return primary.contains(a.frame) && !primary.contains(b.frame)
         }
+    }
+
+    /// Whether an item is laid out in a menu bar window. MenuBarAgent can keep a
+    /// stale copy of the bar whose app items are empty frames at the origin;
+    /// those must not count, or the stale copy wins and loses every position.
+    static func isPlaced(_ item: CGRect, in bar: CGRect) -> Bool {
+        !item.isEmpty && bar.intersects(item)
     }
 
     /// The item's identifier, or its position when the identifier is missing or

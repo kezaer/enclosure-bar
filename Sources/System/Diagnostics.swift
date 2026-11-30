@@ -85,7 +85,7 @@ enum Diagnostics {
                 let itemFrame = AX.frame(element)
                 let center = CGPoint(x: itemFrame.midX, y: itemFrame.midY)
                 let hit = AX.hitTest(center).map { NSRunningApplication(processIdentifier: AX.pid($0))?.bundleIdentifier ?? "pid \(AX.pid($0))" } ?? "nothing"
-                lines.append("    \(owner) id=\"\(AX.string(element, "AXIdentifier"))\" role=\(AX.role(element)) \(rect(itemFrame)) inBar \(yes(frame.intersects(itemFrame))) underPointer=\(hit)")
+                lines.append("    \(owner) id=\"\(AX.string(element, "AXIdentifier"))\" role=\(AX.role(element)) \(rect(itemFrame)) inBar \(yes(Inventory.isPlaced(itemFrame, in: frame))) underPointer=\(hit)")
             }
         }
         return lines.isEmpty ? ["  (no windows)"] : lines

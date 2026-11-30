@@ -143,7 +143,18 @@ func relocationTests() {
     expect(!check(URL(fileURLWithPath: "/ApplicationsOld/EnclosureBar.app")), "a lookalike prefix does not")
 }
 
+// MARK: Menu bar windows
+
+func inventoryTests() {
+    let bar = CGRect(x: 0, y: 0, width: 1710, height: 38)
+    expect(Inventory.isPlaced(CGRect(x: 1175, y: 7, width: 34, height: 24), in: bar), "a laid-out item is placed")
+    // A stale duplicate bar reports its app items as 0×0 at the origin.
+    expect(!Inventory.isPlaced(.zero, in: bar), "an empty frame at the origin is not placed")
+    expect(!Inventory.isPlaced(CGRect(x: 0, y: 1200, width: 30, height: 24), in: bar), "an item on another display is not placed")
+}
+
 await settingsTests()
+inventoryTests()
 relocationTests()
 iconTests()
 print(failures == 0 ? "All unit tests passed" : "\(failures) unit test(s) failed")

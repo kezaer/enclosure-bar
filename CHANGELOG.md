@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6
+
+- Fixed Settings showing apps in a scrambled order, and reordering not sticking, on Macs where macOS keeps a stale second copy of the menu bar. Enclosure Bar read that copy, which has no positions for apps.
+
 ## 1.0.5
 
 - A welcome window on first launch lists the permissions Enclosure Bar needs, with a button for each, and shows when each one is granted.
