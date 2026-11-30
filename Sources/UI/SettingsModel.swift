@@ -79,6 +79,16 @@ final class SettingsModel {
     @ObservationIgnored private(set) var isClosing = false
     @ObservationIgnored var isReloading = false
     @ObservationIgnored var onDone: () -> Void = {}
+    @ObservationIgnored var makeDiagnostics: () async -> String = { "" }
+
+    /// Copies a troubleshooting report to the clipboard.
+    func copyDiagnostics() async {
+        notice = "Collecting diagnostics…"
+        let report = await makeDiagnostics()
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(report, forType: .string)
+        notice = "Diagnostics copied. Paste them into a message or a GitHub issue."
+    }
 
     func ids(in row: Row) -> [String] { row == .shown ? shown : hidden }
     func item(_ id: String) -> SettingsItem? { items[id] }

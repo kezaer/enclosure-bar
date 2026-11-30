@@ -19,12 +19,12 @@ final class RuntimeVisibility {
     /// While suspended the rule is lifted but remembered, and re-applied on resume.
     private(set) var isSuspended = false
 
-    static var isSupported: Bool { EBVisibility.isSupported() }
+    nonisolated static var isSupported: Bool { EBVisibility.isSupported() }
 
     /// Whether this copy of the app can use the allow-list right now.
     static var isAvailable: Bool { isSupported && isInApplicationsFolder(Bundle.main.bundleURL) }
 
-    static func isInApplicationsFolder(_ url: URL) -> Bool {
+    nonisolated static func isInApplicationsFolder(_ url: URL) -> Bool {
         let path = url.resolvingSymlinksInPath().path
         let roots = FileManager.default.urls(for: .applicationDirectory, in: [.localDomainMask, .userDomainMask])
         return roots.contains { path.hasPrefix($0.resolvingSymlinksInPath().path + "/") }

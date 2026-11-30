@@ -40,7 +40,11 @@ enum MenuBarOrder {
     }
 
     private static func drag(_ source: BarSlot, beside anchor: BarSlot, after: Bool) -> Bool {
-        guard isReachable(source), isReachable(anchor) else { return false }
+        guard isReachable(source), isReachable(anchor) else {
+            Diagnostics.log("  can’t drag \(source.id) beside \(anchor.id): reachable \(isReachable(source))/\(isReachable(anchor))")
+            return false
+        }
+        Diagnostics.log("  drag \(source.id) x=\(Int(source.rect.midX)) \(after ? "after" : "before") \(anchor.id) x=\(Int(anchor.rect.midX))")
         let start = CGPoint(x: source.rect.midX, y: source.rect.midY)
         let inset = min(5, anchor.rect.width / 4)
         let end = CGPoint(x: after ? anchor.rect.maxX - inset : anchor.rect.minX + inset, y: start.y)
@@ -67,6 +71,7 @@ enum MenuBarOrder {
     /// returns the resulting left-to-right order of the primary bar.
     static func apply(shown: [String], moved: Set<String>, appearing: Set<String>, names: [String: String]) throws -> [String] {
         let pending = moved.intersection(shown)
+        Diagnostics.log("Reorder \(pending.sorted()) within \(shown)")
         var placed = Set(shown).subtracting(pending)
         for (index, id) in shown.enumerated() where pending.contains(id) {
             let left = shown[..<index].last(where: placed.contains)
@@ -95,6 +100,8 @@ enum MenuBarOrder {
                 }
             }
             guard confirmed else {
+                let seen = (try? layouts().map { $0.map { "\($0.id)@\(Int($0.rect.midX))" } }) ?? []
+                Diagnostics.log("  \(id) not placed between \(left ?? "start") and \(right ?? "end") after \(dragCount) drag(s); bars: \(seen)")
                 throw BarError("macOS couldn’t place \(names[id] ?? id) there. The rows now show its current position.")
             }
             placed.insert(id)
@@ -106,6 +113,7 @@ enum MenuBarOrder {
             Thread.sleep(forTimeInterval: 0.1)
             order = try layouts().first?.map(\.id) ?? []
         }
+        Diagnostics.log("  menu bar order now \(order)")
         return order
     }
 }

@@ -19,11 +19,13 @@ Then open it and grant the permissions in step 3. Or install by hand:
 
 1. Download `EnclosureBar-<version>.dmg` from the [latest release](https://github.com/kezaer/enclosure-bar/releases/latest), open it and drag **Enclosure Bar** onto **Applications**.
 2. Open Enclosure Bar from your Applications folder. (macOS only honors its hiding rule for apps in an Applications folder; a copy opened from elsewhere offers to move itself.)
-3. Grant the two permissions it asks for in System Settings → Privacy & Security:
+3. Grant the permissions its welcome window lists (System Settings → Privacy & Security):
    - **Accessibility** (*Device Control and Data Access*), to read and arrange the menu bar.
    - **Screen & System Audio Recording**, optional, to show the real menu bar icons instead of app icons.
 
 Enclosure Bar updates itself; you can also use **Check for Updates…** in its menu.
+
+Something not working? Click **Copy Diagnostics** in Settings and paste the report into a [GitHub issue](https://github.com/kezaer/enclosure-bar/issues). It lists your displays, permissions, menu bar items and recent reorder attempts, and nothing else.
 
 ## Use
 

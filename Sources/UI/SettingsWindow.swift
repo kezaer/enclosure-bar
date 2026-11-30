@@ -10,10 +10,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// Shows the window and processes edits until it closes.
     func run(_ contents: SettingsContents,
              apply: (SettingsChoice) async throws -> [String],
-             reload: () async throws -> SettingsContents) async throws {
+             reload: () async throws -> SettingsContents,
+             diagnostics: @escaping () async -> String) async throws {
         let window = makeWindow()
         self.window = window
         model.onDone = { [weak window] in window?.orderOut(nil) }
+        model.makeDiagnostics = diagnostics
         model.maxWidth = max(640, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
         model.refreshPermissions()
         model.load(contents)
@@ -53,6 +55,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 do {
                     model.editSucceeded(nativeOrder: try await apply(choice))
                 } catch {
+                    Diagnostics.log("Edit failed: \(error.localizedDescription)")
                     if model.isClosing { throw error }
                     model.editFailed(error)
                     model.isReloading = true

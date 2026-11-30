@@ -11,6 +11,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         open: { [weak self] entry in self?.open(entry) },
         openSettings: { [weak self] in self?.openSettings() })
     private var settings: SettingsWindow?
+    private var onboarding: OnboardingWindow?
     private var hotKey: HotKey?
     private var barClicks: MenuBarClickMonitor?
     private let capture = CaptureMonitor()
@@ -60,9 +61,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
                                         dismiss: { [weak self] in self?.pill.hide() })
 
-        if !enclosure.groups.isEmpty {
+        if OnboardingWindow.isNeeded {
+            showOnboarding()
+        } else if !enclosure.groups.isEmpty {
             enclosure.perform { [enclosure] in try await enclosure.applySaved() }
         } else if !enclosure.store.hasOnboarded {
+            openSettings()
+        }
+    }
+
+    /// Lists the permissions to grant; once Accessibility is allowed, applies
+    /// any saved choices and opens Settings.
+    private func showOnboarding() {
+        let window = onboarding ?? OnboardingWindow()
+        onboarding = window
+        window.show { [weak self] in
+            guard let self else { return }
+            onboarding = nil
+            if !enclosure.groups.isEmpty {
+                enclosure.perform { [enclosure] in try await enclosure.applySaved() }
+            }
             openSettings()
         }
     }
@@ -157,6 +175,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         pill.hide()
         if let settings { settings.bringForward(); return }
         guard !quitting, !quitRequested else { return }
+        if OnboardingWindow.isNeeded { showOnboarding(); return }
         let window = SettingsWindow()
         settings = window
         Task {
@@ -181,7 +200,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                         try await self.enclosure.settingsContents(using: contents.index)
                     }
                     return contents
-                })
+                }, diagnostics: { await self.enclosure.diagnosticsReport() })
             } catch {
                 present(error)
             }
@@ -227,6 +246,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: Errors
 
     private func present(_ error: Error) {
+        Diagnostics.log("Error: \(error.localizedDescription)")
         let alert = NSAlert()
         alert.messageText = "Enclosure Bar"
         alert.informativeText = error.localizedDescription

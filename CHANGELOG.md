@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5
+
+- A welcome window on first launch lists the permissions Enclosure Bar needs, with a button for each, and shows when each one is granted.
+- Settings → Copy Diagnostics copies a report about this Mac's menu bar (displays, permissions, every item's position and recent reorder attempts) to send with a bug report.
+- Each release also comes as a disk image: drag Enclosure Bar onto Applications.
+
 ## 1.0.4
 
 - Menu-bar-only apps (such as Pacemark) launched while Enclosure Bar is hiding apps now appear in the menu bar. Before, they stayed hidden until another app launched or quit.

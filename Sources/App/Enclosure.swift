@@ -154,6 +154,15 @@ final class Enclosure {
     /// Re-sends the runtime rule after apps launch or quit.
     func refreshRuntimeRule() async throws { try await runtime.refresh() }
 
+    /// A troubleshooting report; see Diagnostics.
+    func diagnosticsReport() async -> String {
+        let hidden = store.state.groups.map(\.id)
+        let runtimeHidden = runtime.excluded.sorted()
+        return await Task.detached(priority: .userInitiated) {
+            Diagnostics.report(hidden: hidden, runtimeHidden: runtimeHidden)
+        }.value
+    }
+
     func appLaunched(_ bundleID: String?) {
         for group in store.state.groups where group.ownerID == bundleID { attemptedPreviews.remove(group.id) }
     }
