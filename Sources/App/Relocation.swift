@@ -12,13 +12,21 @@ enum Relocation {
     /// still restored on quit.
     static func migrateLegacyDefaults() {
         let defaults = UserDefaults.standard
-        guard Bundle.main.bundleIdentifier != legacyDomain, !defaults.bool(forKey: migratedKey),
-              let legacy = UserDefaults(suiteName: legacyDomain) else { return }
-        for key in ["EnclosureSelection.v2", "HasChosenItems", "ShowStatusIcon", "StatusIconStyle", "SkipHiddenIconNotice"]
-        where defaults.object(forKey: key) == nil {
-            if let value = legacy.object(forKey: key) { defaults.set(value, forKey: key) }
+        guard Bundle.main.bundleIdentifier != legacyDomain else { return }
+        if !defaults.bool(forKey: migratedKey), let legacy = UserDefaults(suiteName: legacyDomain) {
+            for key in ["EnclosureSelection.v2", "HasChosenItems", "ShowStatusIcon", "StatusIconStyle", "SkipHiddenIconNotice"]
+            where defaults.object(forKey: key) == nil {
+                if let value = legacy.object(forKey: key) { defaults.set(value, forKey: key) }
+            }
+            defaults.set(true, forKey: migratedKey)
         }
-        defaults.set(true, forKey: migratedKey)
+        // Then remove the old domain and its file: clearing the domain alone can
+        // leave an empty .plist behind.
+        let file = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(legacyDomain).plist")
+        guard defaults.bool(forKey: migratedKey), FileManager.default.fileExists(atPath: file.path) else { return }
+        defaults.removePersistentDomain(forName: legacyDomain)
+        try? FileManager.default.removeItem(at: file)
     }
 
     /// Offers to move the app into /Applications when it runs from elsewhere

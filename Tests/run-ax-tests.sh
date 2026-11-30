@@ -16,7 +16,8 @@ cd "$(dirname "$0")"
 APP=${APP:-/Applications/EnclosureBar.app}
 BUNDLE=io.github.kezaer.enclosure-bar
 SPACE=${SPACE:?set SPACE to the id of another desktop (see defaults read com.apple.spaces)}
-T=$(mktemp -d)/axdriver
+work=$(mktemp -d)
+T=$work/axdriver
 swiftc -O AXDriver.swift -o "$T" -F /System/Library/PrivateFrameworks -framework SkyLight || exit 1
 
 pass=0; fail=0; skip=0
@@ -47,7 +48,7 @@ cleanup() {
     if [ -n "$saved_style" ]; then defaults write $BUNDLE StatusIconStyle "$saved_style"; else defaults delete $BUNDLE StatusIconStyle 2>/dev/null; fi
     if [ -n "$saved_icon" ]; then defaults write $BUNDLE ShowStatusIcon -bool "$([ "$saved_icon" = 1 ] && echo true || echo false)"; else defaults delete $BUNDLE ShowStatusIcon 2>/dev/null; fi
 }
-trap cleanup EXIT
+trap 'cleanup; rm -rf "$work"' EXIT
 
 HOME_SPACE=$("$T" space)
 open_settings
