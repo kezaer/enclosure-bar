@@ -23,6 +23,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for how hiding works.
   SPACE=280 Tests/run-ax-tests.sh
   ```
 
+  Add `DISPLAYS=1` to also test on a virtual second display (`Tests/VirtualDisplay.m`): Settings, reordering, hiding and ⌥Space on it, and unplugging it while items are hidden. It appears beside your screens for about a minute and the suite clicks on it. macOS keeps one colour profile for it in `/Library/ColorSync/Profiles/Displays/`, reused on every run.
+
   Reordering still moves the cursor briefly: macOS only lets apps reorder menu bar items with a Command-drag.
 
 ## Release

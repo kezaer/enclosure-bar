@@ -55,11 +55,14 @@ case "toSpace":
     let ids = infos.filter { ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0 }.compactMap { $0[kCGWindowNumber as String] as? Int }
     SLSMoveWindowsToManagedSpace(cid, ids as CFArray, UInt64(args[1])!)
     print("moved", ids, "active space", SLSGetActiveSpace(cid))
-case "bar":
-    let main = CGDisplayBounds(CGMainDisplayID())
+case "bar":  // the active menu bar: on macOS 27 only it lays out apps' items
     guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first else { exit(1) }
-    var items = [(CGFloat, String)]()
+    var bars = [[(CGFloat, String)]]()
     for w in attr(AXUIElementCreateApplication(agent.processIdentifier), "AXWindows") as? [AXUIElement] ?? [] {
+        var bar = CGRect.zero
+        if let v = attr(w, "AXFrame") { AXValueGetValue(v as! AXValue, .cgRect, &bar) }
+        guard bar.height > 0, bar.height <= 80 else { continue }
+        var items = [(CGFloat, String)]()
         for wrapper in kids(w) where str(wrapper, "AXRole") == "AXGroup" {
             var el = kids(wrapper).first
             while let x = el, { var p: pid_t = 0; AXUIElementGetPid(x, &p); return p }() == agent.processIdentifier, str(x, "AXRole") == "AXGroup" { el = kids(x).first }
@@ -67,14 +70,30 @@ case "bar":
             var pid: pid_t = 0; AXUIElementGetPid(e, &pid)
             var f = CGRect.zero
             if let v = attr(e, "AXFrame") { AXValueGetValue(v as! AXValue, .cgRect, &f) }
-            guard f.width > 0, main.contains(CGPoint(x: f.midX, y: f.midY)), f.minY < main.minY + 40 else { continue }
+            guard f.width > 0, bar.intersects(f) else { continue }
             let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "?"
             items.append((f.minX, id == "com.apple.MenuBarAgent" ? str(e, "AXIdentifier") : id))
         }
+        bars.append(items)
     }
-    print(items.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: " "))
+    let active = bars.max { $0.count < $1.count } ?? []
+    print(active.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: " "))
 case "space":
     print(SLSGetActiveSpace(SLSMainConnectionID()))
+case "bounds":  // bounds <display id>: x y width height
+    let b = CGDisplayBounds(CGDirectDisplayID(UInt32(args[1])!))
+    print(Int(b.minX), Int(b.minY), Int(b.width), Int(b.height))
+case "click":  // click <x> <y>: a real click, e.g. to make a display's menu bar the active one
+    let point = CGPoint(x: Double(args[1])!, y: Double(args[2])!)
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+case "windows":  // x y of each of the app's on-screen windows, with its layer
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    for w in list where (w["kCGWindowOwnerPID"] as? Int32) == app.processIdentifier {
+        let b = w["kCGWindowBounds"] as? [String: Double] ?? [:]
+        print(w["kCGWindowLayer"] ?? 0, Int(b["X"] ?? 0), Int(b["Y"] ?? 0))
+    }
 default:
-    print("usage: tree | row | act <id> [action] | value <id> | toSpace <sid> | space | bar")
+    print("usage: tree | row | act <id> [action] | value <id> | toSpace <sid> | space | bar | bounds <display> | click <x> <y> | windows")
 }

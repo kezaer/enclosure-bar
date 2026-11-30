@@ -25,7 +25,7 @@ A status item's menu is drawn by its own app and anchored to its button, so a hi
 
 ## Reading the menu bar
 
-The menu bar is drawn by MenuBarAgent, one window per bar. `Inventory` reads each window's items through Accessibility; the owning app is the process behind each item's remote view. MenuBarAgent can also keep windows that aren't drawn: bars of inactive displays, or a stale copy at the same frame whose app items are 0×0 at the origin. The bar with the most items actually laid out wins (`Inventory.isPlaced`).
+The menu bar is drawn by MenuBarAgent, one window per bar. `Inventory` reads each window's items through Accessibility; the owning app is the process behind each item's remote view. With several displays only the active one's bar (the display last clicked) lays out apps' items; the others hold 0×0 placeholders at the origin, as can a stale copy at the same frame. The bar with the most items actually laid out wins (`Inventory.isPlaced`), so reading, reordering and opening items follow the active display. Order is shared: a reorder on one display shows on all.
 
 The running-app list is watched with KVO on `NSWorkspace.runningApplications`, not the launch notifications, which skip apps without a Dock icon. The allow-list must name every running app that may show.
 

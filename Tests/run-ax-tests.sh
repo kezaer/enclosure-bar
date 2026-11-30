@@ -2,7 +2,9 @@
 #   SPACE=<managed space id> Tests/run-ax-tests.sh
 #
 # Optional: APP (default /Applications/EnclosureBar.app), REORDER_ITEM and
-# TOGGLE_ITEM (Settings tile ids; picked automatically when unset).
+# TOGGLE_ITEM (Settings tile ids; picked automatically when unset), DISPLAYS=1
+# to also test on a virtual second display (it appears to the right of your
+# screens for about a minute; the suite clicks on it).
 set -u
 cd "$(dirname "$0")"
 APP=${APP:-/Applications/EnclosureBar.app}
@@ -61,7 +63,7 @@ cleanup() {
     if [ -n "$saved_style" ]; then defaults write $BUNDLE StatusIconStyle "$saved_style"; else defaults delete $BUNDLE StatusIconStyle 2>/dev/null; fi
     if [ -n "$saved_icon" ]; then defaults write $BUNDLE ShowStatusIcon -bool "$([ "$saved_icon" = 1 ] && echo true || echo false)"; else defaults delete $BUNDLE ShowStatusIcon 2>/dev/null; fi
 }
-trap 'cleanup; remove_probe; rm -rf "$work"' EXIT
+trap 'cleanup; remove_probe; pkill -f "$work/vdisplay" 2>/dev/null; rm -rf "$work"' EXIT
 
 HOME_SPACE=$("$T" space)
 open_settings
@@ -117,6 +119,7 @@ if [ -n "$TOGGLE" ]; then
     USER_PROBE=~/Applications/EnclosureBarTestProbe.app
     wait_for '! pgrep -f "$PROBE/Contents/MacOS/probe" >/dev/null' 5
     mkdir -p ~/Applications && ditto "$PROBE" "$USER_PROBE" && open -g "$USER_PROBE"
+    wait_for 'pgrep -f "$USER_PROBE/Contents/MacOS/probe" >/dev/null' 10
     "$T" act Done >/dev/null; wait_for '! settings_open' 4
     open_settings
     check "settings names an app hidden for running outside Applications" 'wait_for "\"$T\" tree | grep -q \"macOS hides\"" 10'
@@ -153,6 +156,53 @@ if [ -n "$TOGGLE" ]; then
     open_settings
     "$T" act "$TOGGLE" >/dev/null; hidden_item=; idle
     check "shown again for cleanup" 'wait_for "\"$T\" bar | grep -qw $TOGGLE"'
+fi
+
+# Two displays. On macOS 27 only the active display's menu bar (the one on
+# the display last clicked) lays out apps' items; `bar` reads that one.
+if [ "${DISPLAYS:-}" = 1 ]; then
+    clang -fobjc-arc -framework AppKit VirtualDisplay.m -o "$work/vdisplay" || exit 1
+    mkfifo "$work/vd.in"
+    "$work/vdisplay" 1280 800 < "$work/vd.in" > "$work/vd.out" &
+    exec 7> "$work/vd.in"   # the display lives until this closes
+    remove_display() { exec 7>&-; wait_for '! pgrep -f "$work/vdisplay" >/dev/null' 5; }
+    wait_for '[ -s "$work/vd.out" ]' 10
+    read -r VX VY VW VH <<< "$("$T" bounds "$(head -1 "$work/vd.out")")"
+    on_second() { [ "$1" -ge "$VX" ] && [ "$1" -lt $((VX + VW)) ]; }
+    focus_second() { "$T" click $((VX + VW / 2)) $((VY + VH / 2)); sleep 1; }
+    pill_on_second() {
+        local x; for x in $("$T" windows | awk '$1 > 0 { print $2 }'); do on_second "$x" && return 0; done; return 1
+    }
+    settings_x() { osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"$BUNDLE\") to get item 1 of (get position of window \"Enclosure Bar\")"; }
+
+    "$T" act Done >/dev/null; wait_for '! settings_open' 4
+    sleep 2   # a new display takes a moment to accept clicks
+    focus_second
+    open -a "$APP"; open -a "$APP"; wait_for settings_open 30
+    check "second display: Settings opens on it" 'wait_for "on_second \$(settings_x)" 4'
+    if [ -n "$ITEM" ] && [ -n "${LEFT:-}" ]; then
+        "$T" act "$ITEM" "Move Left" >/dev/null; idle
+        check "second display: Move Left reorders its menu bar" 'wait_for "before_in_bar $ITEM_APP $LEFT_APP"'
+        "$T" act "$ITEM" "Move Right" >/dev/null; idle
+        check "second display: Move Right puts it back" 'wait_for "before_in_bar $LEFT_APP $ITEM_APP"'
+    fi
+    if [ -n "$TOGGLE" ]; then
+        "$T" act "$TOGGLE" >/dev/null; hidden_item=$TOGGLE; idle
+        check "second display: hiding works on its menu bar" 'wait_for "! \"$T\" bar | grep -qw $TOGGLE"'
+    fi
+    "$T" act Done >/dev/null; wait_for '! settings_open' 4
+    focus_second
+    osascript -e 'tell application "System Events" to key code 49 using option down'
+    check "second display: ⌥Space opens Enclosure Bar on it" 'wait_for pill_on_second 4'
+    osascript -e 'tell application "System Events" to key code 53'
+    remove_display
+    check "removing the display keeps hidden items hidden" '[ -z "$TOGGLE" ] || ! "$T" bar | grep -qw "$TOGGLE"'
+    check "removing the display keeps the app running" 'pgrep -f "$APP" >/dev/null'
+    open_settings
+    if [ -n "$TOGGLE" ]; then
+        "$T" act "$TOGGLE" >/dev/null; hidden_item=; idle
+        check "shown again for cleanup" 'wait_for "\"$T\" bar | grep -qw $TOGGLE"'
+    fi
 fi
 
 if [ -n "$icon_was_hidden" ] && [ "$("$T" value "Show menu bar icon")" = 1 ]; then
