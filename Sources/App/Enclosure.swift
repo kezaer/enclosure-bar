@@ -102,7 +102,11 @@ final class Enclosure {
             store.state.owned.remove(legacy.id)
         }
         try await migrateToRuntime(in: index)
-        for group in store.state.groups { try await hide(group, in: index) }
+        // Outside an Applications folder macOS can't apply the allow-list without
+        // hiding this app too, so those apps stay visible until the app is moved.
+        for group in store.state.groups where !group.isRuntime || RuntimeVisibility.isAvailable {
+            try await hide(group, in: index)
+        }
     }
 
     /// Third-party apps go through the allow-list, which macOS lifts by itself

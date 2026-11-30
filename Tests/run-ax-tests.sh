@@ -134,7 +134,11 @@ if [ -n "$TOGGLE" ]; then
     check "shown again for cleanup" 'wait_for "\"$T\" bar | grep -qw $TOGGLE"'
 fi
 
-[ -n "$icon_was_hidden" ] && "$T" act "Show menu bar icon" >/dev/null
+# Put the icon back as it was, by the switch's actual state.
+if [ -n "$icon_was_hidden" ] && [ "$("$T" value "Show menu bar icon")" = 1 ]; then
+    "$T" act "Show menu bar icon" >/dev/null
+    wait_for '[ "$("$T" value "Show menu bar icon")" = 0 ]' 4
+fi
 "$T" act Done >/dev/null
 check "Done closes settings" 'wait_for "! settings_open" 4'
 check "app keeps running" 'pgrep -f "$APP" >/dev/null'
