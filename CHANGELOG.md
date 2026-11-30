@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.9
+
+- Enclosure Bar only hides apps when it runs from /Applications (or a folder inside it). macOS ignores its rule in ~/Applications, where Enclosure Bar would have hidden its own icon.
+- Settings shows Enclosure Bar's own tile as soon as its menu bar icon appears, instead of after a fixed wait.
+
 ## 1.0.8
 
 - A new installer window: drag Enclosure Bar into the enclosure.

@@ -93,7 +93,7 @@ private struct Tile: View {
     @State private var hovering = false
 
     private var isDragged: Bool { model.drag?.item.id == item.id }
-    private var isLocked: Bool { item.isPinned || item.note != nil }
+    private var isLocked: Bool { item.isPinned || item.lockReason != nil }
 
     var body: some View {
         TileLabel(item: item, highlighted: hovering && !isDragged)
@@ -109,7 +109,7 @@ private struct Tile: View {
                     .onChanged { model.dragChanged(item.id, to: $0.location) }
                     .onEnded { _ in model.dragEnded() }
             )
-            .help(isLocked ? "\(item.name) — \(item.note ?? "Stays in the menu bar")" : item.name)
+            .help(isLocked ? "\(item.name) — \(item.lockReason ?? "Stays in the menu bar")" : item.name)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.name)
             .accessibilityAddTraits(.isButton)
@@ -200,7 +200,7 @@ private struct OptionsSection: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .labelsHidden()
-                    .onChange(of: preferences.showsStatusIcon) { model.requestReload() }
+                    .onChange(of: preferences.showsStatusIcon) { model.statusIconChanged(shown: preferences.showsStatusIcon) }
             }
             OptionRow(title: "Show who is recording",
                       detail: "Hidden apps return to the menu bar while a microphone or camera is in use, so macOS can show which app is recording") {

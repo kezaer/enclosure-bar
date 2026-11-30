@@ -120,7 +120,7 @@ final class Enclosure {
     func setCaptureActive(_ active: Bool) async throws { try await runtime.setSuspended(active) }
 
     private func switchesIfNeeded(for groups: [Group]) async throws -> SettingIndex {
-        groups.contains(where: \.usesSwitch) ? try await MenuSettings.load() : SettingIndex(switches: [:])
+        groups.contains(where: \.usesSwitch) ? try await MenuSettings.load() : .unread
     }
 
     func refreshRuntimeRule() async throws { try await runtime.refresh() }
@@ -196,7 +196,7 @@ final class Enclosure {
     }
 
     func settingsContents(using cached: SettingIndex? = nil) async throws -> SettingsContents {
-        var index = cached ?? SettingIndex(switches: [:])
+        var index = cached ?? .unread
         var notice: String?
         if cached == nil {
             do { index = try await MenuSettings.load() } catch { notice = error.localizedDescription }
@@ -224,7 +224,7 @@ final class Enclosure {
         let rows = all.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
         for row in rows {
             guard let availability = availability(of: row, selected: selected.contains(row.id), in: index) else { continue }
-            let note: String? = switch availability {
+            let lockReason: String? = switch availability {
             case .available: nil
             case .locked(let reason): reason
             }
@@ -234,14 +234,14 @@ final class Enclosure {
                     let glyph = row.id == Bundle.main.bundleIdentifier ? nil : await Inventory.snapshot(slot.item)
                     let name = placements.count > 1 ? row.displayName + " · " + slot.item.label : row.displayName
                     entries.append((SettingsItem(id: slot.id, group: row.id, name: name,
-                                                 icon: IconRenderer.icon(for: row, glyph: glyph), note: note), slot.rect.midX))
+                                                 icon: IconRenderer.icon(for: row, glyph: glyph), lockReason: lockReason), slot.rect.midX))
                 }
             } else {
                 let glyphs: [Glyph?] = row.glyphs.isEmpty ? [nil] : row.glyphs
                 for glyph in glyphs {
                     let id = glyphs.count > 1 ? row.id + "|" + (glyph?.itemID ?? "") : row.id
                     entries.append((SettingsItem(id: id, group: row.id, name: row.displayName,
-                                                 icon: IconRenderer.icon(for: row, glyph: glyph), note: note), .greatestFiniteMagnitude))
+                                                 icon: IconRenderer.icon(for: row, glyph: glyph), lockReason: lockReason), .greatestFiniteMagnitude))
                 }
             }
         }
@@ -304,7 +304,7 @@ final class Enclosure {
     private func freshIndex(for ids: Set<String>, in contents: SettingsContents) async throws -> SettingIndex {
         let stale = ids.contains { id in
             guard let group = contents.groups[id], group.usesSwitch else { return false }
-            guard let box = contents.index.control(for: group) else { return contents.index.switches.isEmpty }
+            guard let box = contents.index.control(for: group) else { return !contents.index.isRead }
             return (try? MenuSettings.isOn(box)) == nil
         }
         return stale ? try await MenuSettings.load() : contents.index

@@ -2,6 +2,10 @@ import AppKit
 
 struct SettingIndex {
     let switches: [String: [AXUIElement]]
+    var isRead = true
+
+    /// System Settings wasn't read: no item needed a switch, or it was unavailable.
+    static let unread = SettingIndex(switches: [:], isRead: false)
 
     private static let systemKeys = ["com.apple.campo": "spotlight", "com.apple.TextInputMenuAgent": "textInput"]
 

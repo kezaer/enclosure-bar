@@ -1,10 +1,13 @@
-//   swiftc Assets/render-dmg-background.swift -o /tmp/render-dmg && /tmp/render-dmg Assets
+//   render-dmg <output folder> <app x> <app y> <Applications x> <Applications y>
+// make-dmg.sh runs it with the icon positions it gives Finder.
 import AppKit
 import SwiftUI
 
 let size = CGSize(width: 640, height: 400)
-let app = CGPoint(x: 150, y: 196)
-let applications = CGPoint(x: 460, y: 196)
+let arguments = CommandLine.arguments.dropFirst(2).compactMap(Double.init)
+precondition(arguments.count == 4, "usage: render-dmg <output folder> <app x> <app y> <Applications x> <Applications y>")
+let app = CGPoint(x: arguments[0], y: arguments[1])
+let applications = CGPoint(x: arguments[2], y: arguments[3])
 let ink = Color(red: 0.11, green: 0.12, blue: 0.16)
 
 // Light, because Finder draws icon labels in black over a background picture.

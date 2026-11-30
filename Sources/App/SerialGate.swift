@@ -14,7 +14,7 @@ final class SerialGate {
         return try await work()
     }
 
-    func hold() -> Bool {
+    func claimIfIdle() -> Bool {
         guard !isBusy else { return false }
         isBusy = true
         return true

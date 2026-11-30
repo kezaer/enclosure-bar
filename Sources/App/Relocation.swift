@@ -24,9 +24,11 @@ enum Relocation {
         try? FileManager.default.removeItem(at: file)
     }
 
-    static func offerMoveToApplications() -> Bool {
+    enum Outcome { case staying, relaunching }
+
+    static func offerMoveToApplications() -> Outcome {
         let source = Bundle.main.bundleURL
-        guard !RuntimeVisibility.isInApplicationsFolder(source), !UserDefaults.standard.bool(forKey: skipMoveKey) else { return false }
+        guard !RuntimeVisibility.isInApplicationsFolder(source), !UserDefaults.standard.bool(forKey: skipMoveKey) else { return .staying }
         let alert = NSAlert()
         alert.messageText = "Move Enclosure Bar to Applications?"
         alert.informativeText = "Enclosure Bar has to run from the Applications folder to hide menu bar items. It will reopen from there."
@@ -36,7 +38,7 @@ enum Relocation {
         EBActivateApp()
         let response = alert.runModal()
         if alert.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: skipMoveKey) }
-        guard response == .alertFirstButtonReturn else { return false }
+        guard response == .alertFirstButtonReturn else { return .staying }
 
         let destination = URL(fileURLWithPath: "/Applications").appendingPathComponent(source.lastPathComponent)
         do {
@@ -49,13 +51,13 @@ enum Relocation {
             failure.messageText = "Couldn’t move Enclosure Bar"
             failure.informativeText = "\(error.localizedDescription)\n\nDrag Enclosure Bar into the Applications folder in Finder, then open it from there."
             failure.runModal()
-            return false
+            return .staying
         }
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
         relaunch.arguments = ["-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"", "relaunch", destination.path]
         try? relaunch.run()
         NSApp.terminate(nil)
-        return true
+        return .relaunching
     }
 }

@@ -17,15 +17,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let capture = CaptureMonitor()
     private var ruleSuspendedForCapture = false
 
-    private var appsChanged = false
+    private var runtimeRuleStale = false
     private var runningAppsObservation: NSKeyValueObservation?
-    private var quitRequested = false { didSet { updateStopping() } }
-    private var quitting = false { didSet { updateStopping() } }
+    private enum QuitState { case running, waitingForWork, restoring }
+    private var quitState = QuitState.running { didSet { enclosure.isStopping = quitState != .running } }
 
-    private func updateStopping() { enclosure.isStopping = quitRequested || quitting }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if Relocation.offerMoveToApplications() { return }
+        if Relocation.offerMoveToApplications() == .relaunching { return }
         _ = Updater.shared
         AXUIElementSetMessagingTimeout(AX.system, 0.45)
         configureStatusItem()
@@ -149,7 +148,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func togglePill() {
-        guard !quitting, !quitRequested else { return }
+        guard quitState == .running else { return }
         if pill.isVisible { pill.hide(); return }
         if enclosure.groups.isEmpty || OnboardingWindow.isNeeded { openSettings(); return }
         applySavedChoicesIfPending()
@@ -167,7 +166,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func openSettings() {
         pill.hide()
         if let settings { settings.bringForward(); return }
-        guard !quitting, !quitRequested else { return }
+        guard quitState == .running else { return }
         if OnboardingWindow.isNeeded { showOnboarding(); return }
         applySavedChoicesIfPending()
         let window = SettingsWindow()
@@ -182,7 +181,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     try await enclosure.endReveal()
                     return try await enclosure.settingsContents()
                 }
-                guard !quitRequested else { return }
+                guard quitState == .running else { return }
                 enclosure.store.hasOnboarded = true
                 try await window.run(contents, apply: { choice in
                     try await self.enclosure.gate.run {
@@ -215,22 +214,22 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func refreshRuntimeRule() {
-        guard enclosure.hasRuntimeRule, !quitting else { return }
-        if enclosure.gate.isBusy { appsChanged = true; return }
+        guard enclosure.hasRuntimeRule, quitState != .restoring else { return }
+        if enclosure.gate.isBusy { runtimeRuleStale = true; return }
         enclosure.perform { [enclosure] in try await enclosure.refreshRuntimeRule() }
     }
 
     private func handleDeferredWork() {
-        guard !enclosure.gate.isBusy, !quitting else { return }
-        if quitRequested {
+        guard !enclosure.gate.isBusy, quitState != .restoring else { return }
+        if quitState == .waitingForWork {
             if settings == nil {
-                quitRequested = false
+                quitState = .running
                 // Terminating can wait on main-actor work (restoring the menu bar),
                 // so it must not run inside a main-queue job like this one.
                 NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
             }
-        } else if appsChanged {
-            appsChanged = false
+        } else if runtimeRuleStale {
+            runtimeRuleStale = false
             refreshRuntimeRule()
         }
     }
@@ -249,14 +248,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if quitting { return .terminateLater }
+        if quitState == .restoring { return .terminateLater }
         if enclosure.gate.isBusy || settings != nil {
-            quitRequested = true
+            quitState = .waitingForWork
             settings?.finish()
             return .terminateCancel
         }
-        guard enclosure.hasOwnedChanges, enclosure.gate.hold() else { return .terminateNow }
-        quitting = true
+        guard enclosure.hasOwnedChanges, enclosure.gate.claimIfIdle() else { return .terminateNow }
+        quitState = .restoring
         pill.hide()
         Task {
             do {
@@ -264,7 +263,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 sender.reply(toApplicationShouldTerminate: true)
             } catch {
                 present(error)
-                quitting = false
+                quitState = .running
                 enclosure.gate.release()
                 sender.reply(toApplicationShouldTerminate: false)
             }

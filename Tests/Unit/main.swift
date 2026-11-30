@@ -8,14 +8,14 @@ func expect(_ condition: @autoclosure () -> Bool, _ message: String, line: Int =
 }
 
 @MainActor
-func item(_ id: String, group: String? = nil, note: String? = nil) -> SettingsItem {
-    SettingsItem(id: id, group: group ?? id, name: id, icon: NSImage(), note: note)
+func item(_ id: String, group: String? = nil, lockReason: String? = nil) -> SettingsItem {
+    SettingsItem(id: id, group: group ?? id, name: id, icon: NSImage(), lockReason: lockReason)
 }
 
 @MainActor
 func model(_ items: [SettingsItem], hidden: [String] = []) -> SettingsModel {
     let model = SettingsModel()
-    model.load(SettingsContents(items: items, groups: [:], hiddenGroups: hidden, index: SettingIndex(switches: [:])))
+    model.load(SettingsContents(items: items, groups: [:], hiddenGroups: hidden, index: .unread))
     return model
 }
 
@@ -56,11 +56,11 @@ func settingsTests() async {
     m.nudge("c", by: 1)
     expect(m.shown == before, "nudge right stops before the clock: \(m.shown)")
 
-    let locked = model([item("x", note: "Stays in the menu bar"), item(clock)])
+    let locked = model([item("x", lockReason: "Stays in the menu bar"), item(clock)])
     locked.toggle("x")
     expect(locked.shown == ["x", clock] && locked.notice == "Stays in the menu bar", "locked item refuses with a notice")
 
-    let own = model([item("a"), item("self", note: "Stays in the menu bar"), item(clock)])
+    let own = model([item("a"), item("self", lockReason: "Stays in the menu bar"), item(clock)])
     own.nudge("self", by: -1)
     let ownMove = await nextChoice(own)
     expect(own.shown == ["self", "a", clock] && ownMove?.moved == ["self"], "unhideable item reorders: \(own.shown)")

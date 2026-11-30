@@ -6,7 +6,7 @@ struct SettingsItem: Identifiable {
     let group: String
     let name: String
     let icon: NSImage
-    let note: String?
+    let lockReason: String?
 
     var isPinned: Bool { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains(group) }
 }
@@ -35,7 +35,8 @@ final class SettingsModel {
     enum Event {
         case edit(generation: Int, SettingsChoice)
         case refreshPreviews
-        case reloadRows
+        /// Reload until the menu bar shows the change `isSettled` checks for.
+        case reloadRows(isSettled: (SettingsContents) -> Bool)
     }
 
     struct Drag {
@@ -89,7 +90,7 @@ final class SettingsModel {
         if let notice { return notice }
         if pending > 0 { return "Updating the menu bar…" }
         if let hovered, let item = items[hovered] {
-            if let note = item.note { return "\(item.name) — \(note)" }
+            if let lockReason = item.lockReason { return "\(item.name) — \(lockReason)" }
             return hidden.contains(hovered) ? "\(item.name) — click to show in the menu bar" : "\(item.name) — click to move into Enclosure Bar"
         }
         return "Click an item to move it to the other row. Drag to reorder."
@@ -146,7 +147,7 @@ final class SettingsModel {
         drag.target = Row.allCases.first { rowFrames[$0]?.insetBy(dx: -8, dy: -8).contains(location) == true }
         if let target = drag.target {
             let crossing = hidden.contains(id) != (target == .hidden)
-            drag.refused = crossing && item.note != nil
+            drag.refused = crossing && item.lockReason != nil
             drag.before = insertionAnchor(for: item, in: target, at: location)
         } else {
             drag.refused = false
@@ -160,7 +161,7 @@ final class SettingsModel {
         self.drag = nil
         guard let target = drag.target else { return }
         if drag.refused {
-            notice = drag.item.note
+            notice = drag.item.lockReason
             return
         }
         move(drag.item, toHidden: target == .hidden, before: drag.before, placeOnBar: true)
@@ -197,8 +198,8 @@ final class SettingsModel {
     private func move(_ item: SettingsItem, toHidden: Bool, before anchor: String?, placeOnBar: Bool) {
         guard !isClosing, !isReloading else { return }
         let crossing = hidden.contains(item.id) != toHidden
-        if crossing, let note = item.note {
-            notice = note
+        if crossing, let lockReason = item.lockReason {
+            notice = lockReason
             return
         }
         let previous = (shown, hidden)
@@ -219,9 +220,11 @@ final class SettingsModel {
         events.continuation.yield(.edit(generation: generation, choice))
     }
 
-    func requestReload() {
+    /// The own tile comes and goes with the menu bar icon.
+    func statusIconChanged(shown: Bool) {
         guard !isClosing else { return }
-        events.continuation.yield(.reloadRows)
+        let own = Bundle.main.bundleIdentifier
+        events.continuation.yield(.reloadRows { contents in contents.items.contains { $0.group == own } == shown })
     }
 
     func finish() {

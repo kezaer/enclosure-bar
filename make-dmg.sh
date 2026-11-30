@@ -23,10 +23,12 @@ mkdir "$work/stage"
 ditto "$app" "$work/stage/$name.app"
 SetFile -a E "$work/stage/$name.app"
 ln -s /Applications "$work/stage/Applications"
-here=$(dirname "$0")
+app_x=150; app_y=196; applications_x=460; applications_y=196
+swiftc "$(dirname "$0")/Assets/render-dmg-background.swift" -o "$work/render-dmg" 2>/dev/null
+"$work/render-dmg" "$work" $app_x $app_y $applications_x $applications_y
 mkdir "$work/stage/.background"
-tiffutil -cathidpicheck "$here/Assets/dmg-background.png" "$here/Assets/dmg-background@2x.png" \
-    -out "$work/stage/.background/background.tiff" >/dev/null
+tiffutil -cathidpicheck "$work/dmg-background.png" "$work/dmg-background@2x.png" \
+    -out "$work/stage/.background/background.tiff" >/dev/null 2>&1
 hdiutil create -quiet -fs APFS -volname "$volume" -srcfolder "$work/stage" -format UDRW "$work/rw.dmg"
 mkdir "$mount"
 hdiutil attach -quiet -noautoopen -mountpoint "$mount" "$work/rw.dmg"
@@ -46,8 +48,8 @@ tell application "Finder"
     set icon size of opts to 128
     set text size of opts to 13
     set background picture of opts to file ".background:background.tiff" of root
-    set position of item "$name.app" of root to {150, 196}
-    set position of item "Applications" of root to {460, 196}
+    set position of item "$name.app" of root to {$app_x, $app_y}
+    set position of item "Applications" of root to {$applications_x, $applications_y}
     update root without registering applications
     delay 1
     close w

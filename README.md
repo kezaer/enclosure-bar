@@ -23,6 +23,7 @@ Or download the disk image from the [latest release](https://github.com/kezaer/e
 
 - Click an item in Settings to move it between the menu bar and Enclosure Bar. Drag to reorder.
 - Quitting shows every hidden item again.
+- While apps are hidden, macOS also hides menu bar apps that run from outside /Applications, and clicking the clock doesn't open Notification Center. Both come from the macOS mechanism Enclosure Bar uses to hide apps.
 - Something wrong? **Copy Diagnostics** in Settings and paste it into an [issue](https://github.com/kezaer/enclosure-bar/issues). Read it first: it lists your Mac, displays and menu bar apps.
 
 [Development](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [GPL-3.0](LICENSE), includes [Sparkle](https://sparkle-project.org) (MIT)
