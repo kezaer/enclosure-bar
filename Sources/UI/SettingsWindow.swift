@@ -40,10 +40,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
             case let .edit(generation, choice):
                 guard generation == model.generation else { continue }
-                // Reordering drags items in the menu bar, which takes focus
-                // away from this window. Give it back afterwards.
+                // Reordering drags items in the menu bar, which takes focus away
+                // from this app; a normal window would drop behind other apps'
+                // windows until the move ends. Float it meanwhile, then give
+                // focus back.
                 let wasActive = NSApp.isActive && window.isKeyWindow
-                defer { if wasActive && !NSApp.isActive { bringForward() } }
+                window.level = .floating
+                defer {
+                    window.level = .normal
+                    if wasActive && !NSApp.isActive { bringForward() }
+                }
                 do {
                     model.editSucceeded(nativeOrder: try await apply(choice))
                 } catch {

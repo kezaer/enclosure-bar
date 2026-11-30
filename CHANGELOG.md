@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- Settings stays in front while it moves items in the menu bar, instead of dropping behind other windows until the move finishes.
+
 ## 1.0.1
 
 - Enclosure Bar's own menu bar icon can be reordered in Settings (drag, or Move Left / Move Right). It still can't be hidden.
