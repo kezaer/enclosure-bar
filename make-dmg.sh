@@ -9,9 +9,19 @@ dmg=${2:?usage: ./make-dmg.sh <app> <dmg>}
 name=$(basename "$app" .app)
 volume="Enclosure Bar"
 
-work=$(mktemp -d)
+work=$(cd "$(mktemp -d)" && pwd -P)  # resolved, to match the paths mount lists
 mount="$work/mount"
-trap 'hdiutil detach -quiet "$mount" 2>/dev/null || true; rm -rf "$work"' EXIT
+# Finder can hold the volume for a moment after closing its window.
+detach() {
+    mount | grep -q " on $mount " || return 0
+    for _ in 1 2 3 4 5; do
+        hdiutil detach -quiet "$mount" 2>/dev/null && return 0
+        sleep 1
+    done
+    hdiutil detach -quiet -force "$mount"
+}
+# Never delete the work folder while the image is still mounted inside it.
+trap 'detach && rm -rf "$work"' EXIT
 
 # A writable image first, so Finder can save the window layout into it.
 mkdir "$work/stage"
@@ -43,7 +53,7 @@ tell application "Finder"
 end tell
 EOF
 sync
-hdiutil detach -quiet "$mount"
+detach
 
 rm -f "$dmg"
 hdiutil convert -quiet "$work/rw.dmg" -format ULFO -o "$dmg"

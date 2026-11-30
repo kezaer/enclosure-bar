@@ -23,18 +23,28 @@ The allow-list approach and its limits were measured and documented by [Hidden B
 
 A status item's menu is drawn by its own app and anchored to its button, so a hidden item is briefly shown, clicked, and hidden again once its menu closes (`Enclosure.open`). For apps that still expose their AppKit status menu, it is pressed directly instead.
 
+## Reading the menu bar
+
+The menu bar is drawn by MenuBarAgent, one window per bar. `Inventory` reads each window's items through Accessibility; the owning app is the process behind each item's remote view. MenuBarAgent can also keep windows that aren't drawn: bars of inactive displays, or a stale copy at the same frame whose app items are 0×0 at the origin. The bar with the most items actually laid out wins (`Inventory.isPlaced`).
+
+The running-app list is watched with KVO on `NSWorkspace.runningApplications`, not the launch notifications, which skip apps without a Dock icon. The allow-list must name every running app that may show.
+
 ## Reordering
 
-macOS only lets apps reorder menu bar items by a Command-drag. `MenuBarOrder` synthesizes that drag and verifies the result.
+macOS only lets apps reorder menu bar items by a Command-drag. `MenuBarOrder` synthesizes that drag and verifies the result. Each attempt is logged in memory (`Diagnostics.log`) for the Copy Diagnostics report in Settings, which also lists the displays, permissions and every MenuBarAgent window and item, for debugging Macs we can't see.
 
 ## Layout
 
 - `Sources/App` — lifecycle (`AppController`), the hiding engine (`Enclosure`), the serial queue for menu bar edits (`SerialGate`), hotkey, updater, relocation.
 - `Sources/Model` — persisted selection and preferences. The `Codable` keys in `Models.swift` are persisted; keep them stable.
-- `Sources/System` — Accessibility helpers, the live item inventory, System Settings switches, Kilobat, the allow-list, reordering, the blank-menu-bar click monitor, the capture monitor.
-- `Sources/UI` — the pill, the Settings window, and `IconRenderer` (removes the captured menu bar background so icons follow the appearance).
+- `Sources/System` — Accessibility helpers, permissions, the live item inventory, System Settings switches, Kilobat, the allow-list, reordering, the blank-menu-bar click monitor, the capture monitor, diagnostics.
+- `Sources/UI` — the pill, the Settings window, the first-run permissions window (`Onboarding`), and `IconRenderer` (removes the captured menu bar background so icons follow the appearance).
 
 ## Tests
 
-- `Tests/run-unit-tests.sh` — logic only (Settings model, icon cleanup); no permissions.
+- `Tests/run-unit-tests.sh` — logic only (Settings model, icon cleanup, the Applications-folder check, bar placement); no permissions. Fails if a run leaves a settings file behind.
 - `Tests/run-ax-tests.sh` — end-to-end against the installed app, driven only through Accessibility on another desktop.
+
+## Releases
+
+`release.sh` builds, notarizes and staples the app, then publishes three files to a GitHub release: the zip (the archive Sparkle updates from, listed in `appcast.xml`), a disk image for manual installs (`make-dmg.sh`, notarized separately) and the update feed. It then runs `bump-cask.sh`, which points the Homebrew cask in `kezaer/homebrew-tap` at the published zip; if that step fails, run it again by hand.

@@ -25,7 +25,7 @@ repo=kezaer/enclosure-bar
 bundle=EnclosureBar.app
 out="dist/$version"
 zip="$out/EnclosureBar-$version.zip"
-dmg="dist/EnclosureBar-$version.dmg"  # outside $out, so the update feed lists only the zip
+dmg="$out/EnclosureBar-$version.dmg"
 
 if [ -n "$(git status --porcelain)" ]; then
     echo "Commit or stash your changes first." >&2
@@ -63,8 +63,6 @@ codesign --force --sign "$identity" --timestamp "$dmg"
 xcrun notarytool submit "$dmg" --keychain-profile "$profile" --wait
 xcrun stapler staple "$dmg"
 spctl --assess --type open --context context:primary-signature --verbose "$dmg"
-mv "$dmg" "$out/"
-dmg="$out/$(basename "$dmg")"
 echo "Built $zip, $dmg and $out/appcast.xml"
 
 if [ "$publish" = "--publish" ]; then
@@ -73,14 +71,5 @@ if [ "$publish" = "--publish" ]; then
     git push origin HEAD "v$version"
     gh release create "v$version" "$dmg" "$zip" "$out/appcast.xml" \
         --repo "$repo" --title "Enclosure Bar $version" --notes-file "$out/EnclosureBar-$version.md"
-
-    # Homebrew: brew install --cask kezaer/tap/enclosure-bar
-    tap=$(mktemp -d)
-    gh repo clone kezaer/homebrew-tap "$tap" -- -q
-    sum=$(shasum -a 256 "$zip" | cut -d' ' -f1)
-    sed -i '' -e "s/^  version \".*\"/  version \"$version\"/" \
-              -e "s/^  sha256 \".*\"/  sha256 \"$sum\"/" "$tap/Casks/enclosure-bar.rb"
-    git -C "$tap" commit -q -am "Update Enclosure Bar to $version"
-    git -C "$tap" push -q
-    rm -rf "$tap"
+    ./bump-cask.sh "$version"
 fi

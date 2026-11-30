@@ -5,44 +5,34 @@ import SwiftUI
 /// because they are granted in System Settings.
 @MainActor @Observable
 final class PermissionsModel {
-    private(set) var accessibility = AXIsProcessTrusted()
-    private(set) var screenCapture = CGPreflightScreenCaptureAccess()
+    private(set) var accessibility = Permissions.accessibility
+    private(set) var screenCapture = Permissions.screenCapture
     private var askedForAccessibility = false
     var onAccessibilityGranted: () -> Void = {}
 
     func refresh() {
         let wasTrusted = accessibility
-        accessibility = AXIsProcessTrusted()
-        screenCapture = CGPreflightScreenCaptureAccess()
+        accessibility = Permissions.accessibility
+        screenCapture = Permissions.screenCapture
         if accessibility && !wasTrusted { onAccessibilityGranted() }
     }
 
-    /// The first request adds Enclosure Bar to the list in System Settings and
-    /// shows macOS's own prompt; later ones open the list directly.
+    /// The first request shows macOS's prompt; later ones open System Settings.
     func requestAccessibility() {
-        if askedForAccessibility {
-            open("Privacy_Accessibility")
-        } else {
-            askedForAccessibility = true
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            if !AXIsProcessTrustedWithOptions(options) { open("Privacy_Accessibility") }
-        }
+        Permissions.requestAccessibility(prompt: !askedForAccessibility)
+        askedForAccessibility = true
     }
 
     func requestScreenCapture() {
-        if !CGRequestScreenCaptureAccess() { open("Privacy_ScreenCapture") }
+        Permissions.requestScreenCapture()
         refresh()
-    }
-
-    private func open(_ pane: String) {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
     }
 }
 
 /// First-run window: lists each permission with a button that starts granting it.
 @MainActor
 final class OnboardingWindow: NSObject, NSWindowDelegate {
-    static var isNeeded: Bool { !AXIsProcessTrusted() }
+    static var isNeeded: Bool { !Permissions.accessibility }
 
     private let model = PermissionsModel()
     private var window: NSWindow?
@@ -93,8 +83,10 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
 
+    /// Closing after Accessibility is allowed counts as Continue, so saved
+    /// choices are still applied.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        close()
+        if Permissions.accessibility { finish() } else { close() }
         return false
     }
 }

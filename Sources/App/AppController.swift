@@ -12,6 +12,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         openSettings: { [weak self] in self?.openSettings() })
     private var settings: SettingsWindow?
     private var onboarding: OnboardingWindow?
+    /// Launch skipped applying the saved choices for lack of Accessibility.
+    private var savedChoicesPending = false
     private var hotKey: HotKey?
     private var barClicks: MenuBarClickMonitor?
     private let capture = CaptureMonitor()
@@ -62,6 +64,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                                         dismiss: { [weak self] in self?.pill.hide() })
 
         if OnboardingWindow.isNeeded {
+            savedChoicesPending = !enclosure.groups.isEmpty
             showOnboarding()
         } else if !enclosure.groups.isEmpty {
             enclosure.perform { [enclosure] in try await enclosure.applySaved() }
@@ -78,11 +81,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         window.show { [weak self] in
             guard let self else { return }
             onboarding = nil
-            if !enclosure.groups.isEmpty {
-                enclosure.perform { [enclosure] in try await enclosure.applySaved() }
-            }
             openSettings()
         }
+    }
+
+    /// Applies the saved choices launch had to skip, once Accessibility is allowed.
+    private func applySavedChoicesIfPending() {
+        guard savedChoicesPending, Permissions.accessibility else { return }
+        savedChoicesPending = false
+        enclosure.perform { [enclosure] in try await enclosure.applySaved() }
     }
 
     private func configureStatusItem() {
@@ -157,7 +164,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func togglePill() {
         guard !quitting, !quitRequested else { return }
         if pill.isVisible { pill.hide(); return }
-        if enclosure.groups.isEmpty { openSettings(); return }
+        if enclosure.groups.isEmpty || OnboardingWindow.isNeeded { openSettings(); return }
+        applySavedChoicesIfPending()
         pill.show(groups: enclosure.groups)
         enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true }
     }
@@ -176,6 +184,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let settings { settings.bringForward(); return }
         guard !quitting, !quitRequested else { return }
         if OnboardingWindow.isNeeded { showOnboarding(); return }
+        applySavedChoicesIfPending()
         let window = SettingsWindow()
         settings = window
         Task {
@@ -247,18 +256,14 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func present(_ error: Error) {
         Diagnostics.log("Error: \(error.localizedDescription)")
+        // Without Accessibility the fix is granting it, not an error message.
+        if OnboardingWindow.isNeeded { showOnboarding(); return }
         let alert = NSAlert()
         alert.messageText = "Enclosure Bar"
         alert.informativeText = error.localizedDescription
         alert.addButton(withTitle: "OK")
-        let needsAccess = !AXIsProcessTrusted()
-        if needsAccess { alert.addButton(withTitle: "Open Privacy Settings") }
         EBActivateApp()
-        if alert.runModal() == .alertSecondButtonReturn && needsAccess {
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-        }
+        alert.runModal()
     }
 
     // MARK: Quitting

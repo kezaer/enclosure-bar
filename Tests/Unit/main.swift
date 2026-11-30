@@ -153,7 +153,16 @@ func inventoryTests() {
     expect(!Inventory.isPlaced(CGRect(x: 0, y: 1200, width: 30, height: 24), in: bar), "an item on another display is not placed")
 }
 
+func diagnosticsLogTests() {
+    for i in 0..<(Diagnostics.logLimit + 5) { Diagnostics.log("line \(i)") }
+    let log = Diagnostics.recent
+    expect(log.count == Diagnostics.logLimit, "log keeps \(Diagnostics.logLimit) lines: \(log.count)")
+    expect(log.first?.hasSuffix("line 5") == true && log.last?.hasSuffix("line \(Diagnostics.logLimit + 4)") == true,
+           "log drops the oldest lines first")
+}
+
 await settingsTests()
+diagnosticsLogTests()
 inventoryTests()
 relocationTests()
 iconTests()

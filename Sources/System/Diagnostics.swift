@@ -7,33 +7,39 @@ enum Diagnostics {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var entries: [String] = []
 
-    /// Keeps the last 300 lines in memory; nothing is written to disk.
+    static let logLimit = 300
+
+    /// The log, oldest first.
+    static var recent: [String] { lock.withLock { entries } }
+
+    /// Keeps the last `logLimit` lines in memory; nothing is written to disk.
     static func log(_ message: @autoclosure () -> String) {
-        let line = Date().formatted(.iso8601.time(includingFractionalSeconds: true)) + "  " + message()
+        let line = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second().secondFraction(.fractional(3))) + "  " + message()
         lock.withLock {
             entries.append(line)
-            if entries.count > 300 { entries.removeFirst(entries.count - 300) }
+            if entries.count > logLimit { entries.removeFirst(entries.count - logLimit) }
         }
     }
 
-    /// Reads the menu bar, which includes this app's own item; call it off the
-    /// main thread (see BarSlot).
-    static func report(hidden: [String], runtimeHidden: [String]) -> String {
+    /// Reads the menu bar, including this app's own item, so it runs off the
+    /// main actor (see BarSlot).
+    nonisolated static func report(hidden: [String], runtimeHidden: [String]) async -> String {
         var lines: [String] = []
         func add(_ line: String = "") { lines.append(line) }
         let info = Bundle.main.infoDictionary ?? [:]
         let os = ProcessInfo.processInfo.operatingSystemVersion
 
+        add("Report from \(Date().formatted(date: .abbreviated, time: .standard)) (local time)")
         add("Enclosure Bar \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))")
         add("macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion) (\(sysctl("kern.osversion"))), \(sysctl("hw.model"))")
         add("App: \(Bundle.main.bundlePath) (Applications folder: \(yes(RuntimeVisibility.isInApplicationsFolder(Bundle.main.bundleURL))))")
-        add("Permissions: Accessibility \(yes(AXIsProcessTrusted())), Screen Recording \(yes(CGPreflightScreenCaptureAccess())), post events \(yes(CGPreflightPostEventAccess()))")
+        add("Permissions: Accessibility \(yes(Permissions.accessibility)), Screen Recording \(yes(Permissions.screenCapture)), post events \(yes(CGPreflightPostEventAccess()))")
         add("Allow-list hiding: supported \(yes(RuntimeVisibility.isSupported)), hiding \(runtimeHidden.isEmpty ? "nothing" : runtimeHidden.joined(separator: ", "))")
         add("Hidden in Enclosure Bar: \(hidden.isEmpty ? "nothing" : hidden.joined(separator: ", "))")
 
         add()
         add("Displays (Quartz coordinates):")
-        for screen in DispatchQueue.main.sync(execute: { NSScreen.screens.map(ScreenInfo.init) }) {
+        for screen in await MainActor.run(body: { NSScreen.screens.map(ScreenInfo.init) }) {
             add("  \(screen.description)")
         }
 
@@ -59,7 +65,6 @@ enum Diagnostics {
 
         add()
         add("Recent activity:")
-        let recent = lock.withLock { entries }
         lines += recent.isEmpty ? ["  (none)"] : recent.map { "  " + $0 }
         return lines.joined(separator: "\n")
     }
@@ -76,22 +81,19 @@ enum Diagnostics {
             let frame = AX.frame(window)
             lines.append("  Window \(index): \(rect(frame)) role=\(AX.role(window)) subrole=\(AX.string(window, "AXSubrole")) title=\"\(AX.string(window, "AXTitle"))\"")
             for wrapper in AX.children(window) {
-                var element = AX.children(wrapper).first ?? wrapper
-                while AX.pid(element) == agentPID, AX.role(element) == "AXGroup", let child = AX.children(element).first {
-                    element = child
-                }
+                let element = Inventory.remoteView(in: wrapper, agentPID: agentPID) ?? wrapper
                 let pid = AX.pid(element)
                 let owner = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "pid \(pid)"
                 let itemFrame = AX.frame(element)
-                let center = CGPoint(x: itemFrame.midX, y: itemFrame.midY)
-                let hit = AX.hitTest(center).map { NSRunningApplication(processIdentifier: AX.pid($0))?.bundleIdentifier ?? "pid \(AX.pid($0))" } ?? "nothing"
+                // An empty frame would hit-test the screen corner instead.
+                let hit = itemFrame.isEmpty ? "-" : AX.hitTest(CGPoint(x: itemFrame.midX, y: itemFrame.midY)).map { NSRunningApplication(processIdentifier: AX.pid($0))?.bundleIdentifier ?? "pid \(AX.pid($0))" } ?? "nothing"
                 lines.append("    \(owner) id=\"\(AX.string(element, "AXIdentifier"))\" role=\(AX.role(element)) \(rect(itemFrame)) inBar \(yes(Inventory.isPlaced(itemFrame, in: frame))) underPointer=\(hit)")
             }
         }
         return lines.isEmpty ? ["  (no windows)"] : lines
     }
 
-    private struct ScreenInfo {
+    private struct ScreenInfo: Sendable {
         let description: String
 
         @MainActor init(_ screen: NSScreen) {

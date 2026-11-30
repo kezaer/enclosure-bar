@@ -62,6 +62,7 @@ final class SettingsModel {
     private(set) var pending = 0
     private(set) var error: String?
     var notice: String?
+    private(set) var isCollectingDiagnostics = false
     var drag: Drag?
     var hovered: String?
 
@@ -83,6 +84,9 @@ final class SettingsModel {
 
     /// Copies a troubleshooting report to the clipboard.
     func copyDiagnostics() async {
+        guard !isCollectingDiagnostics else { return }
+        isCollectingDiagnostics = true
+        defer { isCollectingDiagnostics = false }
         notice = "Collecting diagnostics…"
         let report = await makeDiagnostics()
         NSPasteboard.general.clearContents()
@@ -254,16 +258,14 @@ final class SettingsModel {
     // MARK: System settings
 
     func refreshPermissions() {
-        let granted = CGPreflightScreenCaptureAccess()
+        let granted = Permissions.screenCapture
         if granted != screenCaptureGranted, !items.isEmpty { events.continuation.yield(.refreshPreviews) }
         screenCaptureGranted = granted
         loginStatus = SMAppService.mainApp.status
     }
 
     func requestScreenCapture() {
-        if !CGPreflightScreenCaptureAccess() && !CGRequestScreenCaptureAccess() {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-        }
+        Permissions.requestScreenCapture()
         refreshPermissions()
     }
 

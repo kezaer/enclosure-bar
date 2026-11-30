@@ -243,6 +243,7 @@ private struct OptionsSection: View {
             OptionRow(title: "Something not working?",
                       detail: "Copy a report about this Mac’s menu bar to send with a bug report") {
                 Button("Copy Diagnostics") { Task { await model.copyDiagnostics() } }
+                    .disabled(model.isCollectingDiagnostics)
             }
             // Screen Recording lets the app capture the real menu bar icons.
             // Only worth a row while it is missing.

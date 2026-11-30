@@ -25,7 +25,7 @@ Then open it and grant the permissions in step 3. Or install by hand:
 
 Enclosure Bar updates itself; you can also use **Check for Updates…** in its menu.
 
-Something not working? Click **Copy Diagnostics** in Settings and paste the report into a [GitHub issue](https://github.com/kezaer/enclosure-bar/issues). It lists your displays, permissions, menu bar items and recent reorder attempts, and nothing else.
+Something not working? Click **Copy Diagnostics** in Settings and paste the report into a [GitHub issue](https://github.com/kezaer/enclosure-bar/issues). It lists your Mac model and macOS version, Enclosure Bar's location, its permissions, your displays, the apps in your menu bar and Enclosure Bar's recent activity. Read it before posting it publicly.
 
 ## Use
 
@@ -64,7 +64,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how hiding works.
 ## Release
 
 1. Add a `## <version>` section to `CHANGELOG.md` and commit.
-2. Run `./release.sh <version> --publish`. It builds with the hardened runtime, notarizes and staples, zips, makes the disk image (`make-dmg.sh`), writes the signed Sparkle feed (`appcast.xml`), tags the version, creates the GitHub release with all three files and updates the Homebrew cask in [kezaer/homebrew-tap](https://github.com/kezaer/homebrew-tap).
+2. Run `./release.sh <version> --publish`. It builds with the hardened runtime, notarizes and staples, zips, makes the disk image (`make-dmg.sh`), writes the signed Sparkle feed (`appcast.xml`), tags the version, creates the GitHub release with all three files and updates the Homebrew cask in [kezaer/homebrew-tap](https://github.com/kezaer/homebrew-tap) (`bump-cask.sh`, safe to re-run if that step fails).
 
 The one-time signing, notarization and update-key setup is described at the top of `release.sh`. Updates only reach users while the repository's releases are public.
 

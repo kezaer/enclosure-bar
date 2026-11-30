@@ -158,9 +158,12 @@ final class Enclosure {
     func diagnosticsReport() async -> String {
         let hidden = store.state.groups.map(\.id)
         let runtimeHidden = runtime.excluded.sorted()
-        return await Task.detached(priority: .userInitiated) {
-            Diagnostics.report(hidden: hidden, runtimeHidden: runtimeHidden)
-        }.value
+        // Through the gate, so the report never catches a reorder mid-drag.
+        return await gate.run {
+            await Task.detached(priority: .userInitiated) {
+                await Diagnostics.report(hidden: hidden, runtimeHidden: runtimeHidden)
+            }.value
+        }
     }
 
     func appLaunched(_ bundleID: String?) {
@@ -215,7 +218,7 @@ final class Enclosure {
 
     /// Captures icons that are still missing while `isWanted` stays true.
     func fetchMissingPreviews(while isWanted: @escaping () -> Bool) {
-        guard !fetchingPreviews, !missingPreviews.isEmpty, CGPreflightScreenCaptureAccess() else { return }
+        guard !fetchingPreviews, !missingPreviews.isEmpty, Permissions.screenCapture else { return }
         fetchingPreviews = true
         Task {
             defer { fetchingPreviews = false }
@@ -239,7 +242,7 @@ final class Enclosure {
             // everything else can still be arranged.
             do { index = try await MenuSettings.load() } catch { notice = error.localizedDescription }
         }
-        if CGPreflightScreenCaptureAccess() {
+        if Permissions.screenCapture {
             for group in missingPreviews { try await recoverPreview(group, in: index) }
         }
         let (live, slots) = try await Task.detached(priority: .userInitiated) {

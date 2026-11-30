@@ -15,7 +15,7 @@ enum Inventory {
     /// MenuBarAgent hosts remote views. The PID of each child identifies the
     /// owning app, even when its icon has moved into the system overflow.
     static func bars(includeOwn: Bool) throws -> [NativeBar] {
-        guard AXIsProcessTrusted() else {
+        guard Permissions.accessibility else {
             throw BarError(AX.permissionHint)
         }
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: agentID).first else {
@@ -29,11 +29,7 @@ enum Inventory {
             var placedCount = 0
             var groups = [String: LiveGroup]()
             for wrapper in AX.children(window) where AX.role(wrapper) == "AXGroup" {
-                var element = AX.children(wrapper).first
-                while let e = element, AX.pid(e) == agentPID, AX.role(e) == "AXGroup" {
-                    element = AX.children(e).first
-                }
-                guard let e = element else { continue }
+                guard let e = remoteView(in: wrapper, agentPID: agentPID) else { continue }
                 let pid = AX.pid(e)
                 guard includeOwn || pid != getpid(),
                       let app = NSRunningApplication(processIdentifier: pid),
@@ -64,6 +60,15 @@ enum Inventory {
             if a.placedCount != b.placedCount { return a.placedCount > b.placedCount }
             return primary.contains(a.frame) && !primary.contains(b.frame)
         }
+    }
+
+    /// The status item's remote view inside MenuBarAgent's wrapper groups.
+    static func remoteView(in wrapper: AXUIElement, agentPID: pid_t) -> AXUIElement? {
+        var element = AX.children(wrapper).first
+        while let e = element, AX.pid(e) == agentPID, AX.role(e) == "AXGroup" {
+            element = AX.children(e).first
+        }
+        return element
     }
 
     /// Whether an item is laid out in a menu bar window. MenuBarAgent can keep a
@@ -177,7 +182,7 @@ enum Inventory {
     /// snapshot when screen capture is unavailable or the item is obscured.
     @MainActor static func snapshot(_ item: Item, afterPlacement: Bool = false) async -> Glyph {
         let fallback = Glyph(itemID: item.itemID, label: item.label, snapshot: nil, width: 0)
-        guard CGPreflightScreenCaptureAccess() else { return fallback }
+        guard Permissions.screenCapture else { return fallback }
         // The hit target moves ahead of the drawn icon during insertion, so
         // persistent previews wait for the animation to finish.
         if afterPlacement { try? await Task.sleep(for: .milliseconds(550)) }
