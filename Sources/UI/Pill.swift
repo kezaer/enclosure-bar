@@ -74,6 +74,9 @@ final class PillPanel {
         guard !wasVisible else { return }
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
+        // With Keyboard navigation on, AppKit focuses the first button and draws
+        // its focus ring. Open with nothing focused; Tab still moves to the icons.
+        panel.makeFirstResponder(nil)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.14
             panel.animator().alphaValue = 1

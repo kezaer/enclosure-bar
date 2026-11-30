@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7
+
+- With Keyboard navigation turned on, Enclosure Bar no longer opens with a focus ring around its first icon. Tab still moves to the icons.
+
 ## 1.0.6
 
 - Fixed Settings showing apps in a scrambled order, and reordering not sticking, on Macs where macOS keeps a stale second copy of the menu bar. Enclosure Bar read that copy, which has no positions for apps.
