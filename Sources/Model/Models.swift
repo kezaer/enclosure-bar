@@ -40,6 +40,8 @@ struct Group: Codable {
     var isKilobat: Bool { Kilobat.key(for: self) != nil }
     var isRuntime: Bool { usesRuntimeVisibility == true }
     var isSystemExtra: Bool { id.hasPrefix("com.apple.menuextra.") }
+    /// Hidden through its System Settings → Menu Bar switch.
+    var usesSwitch: Bool { !isRuntime && !isKilobat }
 }
 
 /// A live status item in the menu bar.

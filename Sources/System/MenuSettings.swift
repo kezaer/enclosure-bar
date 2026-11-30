@@ -76,9 +76,12 @@ enum MenuSettings {
         config.activates = false
         config.hides = app == nil
         _ = try await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
-        for attempt in 0..<24 {
+        // System Settings can be slow or busy (for example while the user grants a
+        // permission in it): click its sidebar entry, then ask for the pane again.
+        for attempt in 0..<48 {
             if let index = read() { return index }
             if attempt == 4 { openSidebarPane() }
+            if attempt == 24 { _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config) }
             try await Task.sleep(for: .milliseconds(150))
         }
         throw BarError("Couldn’t read the switches in System Settings → Menu Bar. Open that pane and try again.")

@@ -88,7 +88,7 @@ final class Enclosure {
 
     /// Re-applies the saved selection at launch.
     func applySaved() async throws {
-        let index = try await MenuSettings.load()
+        let index = try await switches(for: store.state.groups)
         if let legacy = store.state.group(Kilobat.owner) {
             // Older versions used Kilobat's single System Settings switch. Keep
             // the buttons Kilobat itself had enabled under that switch.
@@ -128,8 +128,9 @@ final class Enclosure {
     /// Restores every switch this app turned off. Used when quitting.
     func restoreAll() async throws {
         revealWatch?.cancel()
-        let index = try await MenuSettings.load()
-        for group in store.state.groups where store.state.owned.contains(group.id) {
+        let owned = store.state.groups.filter { store.state.owned.contains($0.id) }
+        let index = try await switches(for: owned)
+        for group in owned {
             try await restore(group, in: index)
             store.state.owned.remove(group.id)
         }
@@ -138,6 +139,13 @@ final class Enclosure {
     /// Lifts the allow-list while a microphone or camera is in use, so macOS
     /// can show which app records. Re-applied when capture stops.
     func setCaptureActive(_ active: Bool) async throws { try await runtime.setSuspended(active) }
+
+    /// The System Settings switches, read only when one of `groups` needs them.
+    /// Apps on the allow-list and Kilobat never do, so most actions leave
+    /// System Settings alone.
+    private func switches(for groups: [Group]) async throws -> SettingIndex {
+        groups.contains(where: \.usesSwitch) ? try await MenuSettings.load() : SettingIndex(switches: [:])
+    }
 
     /// Re-sends the runtime rule after apps launch or quit.
     func refreshRuntimeRule() async throws { try await runtime.refresh() }
@@ -202,7 +210,7 @@ final class Enclosure {
                 for group in missingPreviews {
                     guard isWanted(), !isStopping else { break }
                     // Other edits can run between turns, so read the switches each time.
-                    try await gate.run { try await recoverPreview(group, in: try await MenuSettings.load()) }
+                    try await gate.run { try await recoverPreview(group, in: try await switches(for: [group])) }
                 }
             } catch { onError(error) }
         }
@@ -211,8 +219,13 @@ final class Enclosure {
     // MARK: Settings window
 
     func settingsContents(using cached: SettingIndex? = nil) async throws -> SettingsContents {
-        let index: SettingIndex
-        if let cached { index = cached } else { index = try await MenuSettings.load() }
+        var index = cached ?? SettingIndex(switches: [:])
+        var notice: String?
+        if cached == nil {
+            // Without System Settings only its switch-based items are unavailable;
+            // everything else can still be arranged.
+            do { index = try await MenuSettings.load() } catch { notice = error.localizedDescription }
+        }
         if CGPreflightScreenCaptureAccess() {
             for group in missingPreviews { try await recoverPreview(group, in: index) }
         }
@@ -256,7 +269,7 @@ final class Enclosure {
             }
         }
         let items = entries.sorted { $0.x == $1.x ? $0.item.id < $1.item.id : $0.x < $1.x }.map(\.item)
-        return SettingsContents(items: items, groups: all, hiddenGroups: store.state.groups.map(\.id), index: index)
+        return SettingsContents(items: items, groups: all, hiddenGroups: store.state.groups.map(\.id), index: index, notice: notice)
     }
 
     private enum Availability {
@@ -318,8 +331,9 @@ final class Enclosure {
     /// only if a switch this edit needs has gone stale.
     private func freshIndex(for ids: Set<String>, in contents: SettingsContents) async throws -> SettingIndex {
         let stale = ids.contains { id in
-            guard let group = contents.groups[id], !group.isKilobat, !group.isRuntime,
-                  let box = contents.index.control(for: group) else { return false }
+            guard let group = contents.groups[id], group.usesSwitch else { return false }
+            // Unread (System Settings was unavailable when Settings opened) or gone stale.
+            guard let box = contents.index.control(for: group) else { return contents.index.switches.isEmpty }
             return (try? MenuSettings.isOn(box)) == nil
         }
         return stale ? try await MenuSettings.load() : contents.index
@@ -373,7 +387,7 @@ final class Enclosure {
             let result = AX.press(native)
             if result == .success || result == .cannotComplete { return }
         }
-        let index = try await MenuSettings.load()
+        let index = try await switches(for: [group])
         revealed = group
         do {
             let item = try await reveal(group, glyph: glyph, in: index)
@@ -481,6 +495,6 @@ final class Enclosure {
         // Clear first: if hiding fails, the item simply stays visible (and is
         // still restored on quit) instead of blocking every later action.
         revealed = nil
-        try await hide(group, in: try await MenuSettings.load())
+        try await hide(group, in: try await switches(for: [group]))
     }
 }

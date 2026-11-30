@@ -56,7 +56,8 @@ case "toSpace":  // toSpace <space id>: move all of the app's normal windows the
     let ids = infos.filter { ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0 }.compactMap { $0[kCGWindowNumber as String] as? Int }
     SLSMoveWindowsToManagedSpace(cid, ids as CFArray, UInt64(args[1])!)
     print("moved", ids, "active space", SLSGetActiveSpace(cid))
-case "bar":  // bundle ids of real menu bar items, left to right
+case "bar":  // bundle ids of the main display's menu bar items, left to right
+    let main = CGDisplayBounds(CGMainDisplayID())
     guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first else { exit(1) }
     var items = [(CGFloat, String)]()
     for w in attr(AXUIElementCreateApplication(agent.processIdentifier), "AXWindows") as? [AXUIElement] ?? [] {
@@ -67,7 +68,7 @@ case "bar":  // bundle ids of real menu bar items, left to right
             var pid: pid_t = 0; AXUIElementGetPid(e, &pid)
             var f = CGRect.zero
             if let v = attr(e, "AXFrame") { AXValueGetValue(v as! AXValue, .cgRect, &f) }
-            guard f.minY < 40, f.width > 0 else { continue }
+            guard f.width > 0, main.contains(CGPoint(x: f.midX, y: f.midY)), f.minY < main.minY + 40 else { continue }
             let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "?"
             items.append((f.minX, id == "com.apple.MenuBarAgent" ? str(e, "AXIdentifier") : id))
         }

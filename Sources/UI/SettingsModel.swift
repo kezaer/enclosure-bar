@@ -20,6 +20,8 @@ struct SettingsContents {
     let groups: [String: Group]
     let hiddenGroups: [String]
     let index: SettingIndex
+    /// A problem worth showing, such as System Settings being unreadable.
+    var notice: String? = nil
 }
 
 /// The full desired state after one edit.
@@ -96,6 +98,7 @@ final class SettingsModel {
         items = Dictionary(contents.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         hidden = contents.hiddenGroups.flatMap { group in contents.items.filter { $0.group == group }.map(\.id) }
         shown = contents.items.map(\.id).filter { !hidden.contains($0) }
+        if let notice = contents.notice { error = notice }
     }
 
     /// Replaces icons with fresh captures without touching the rows.

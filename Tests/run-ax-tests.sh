@@ -51,6 +51,12 @@ trap cleanup EXIT
 
 HOME_SPACE=$("$T" space)
 open_settings
+# The style picker only shows while the menu bar icon is shown.
+icon_was_hidden=
+if [ "$("$T" value "Show menu bar icon")" = 0 ]; then
+    icon_was_hidden=1; "$T" act "Show menu bar icon" >/dev/null
+    wait_for '[ "$("$T" value "Show menu bar icon")" = 1 ]' 4
+fi
 check "settings window open" settings_open
 check "user stays on their Space" '[ "$("$T" space)" = "$HOME_SPACE" ]'
 check "style buttons are named" '"$T" tree | grep -q "AXRadioButton id= label=Middle Dot"'
@@ -60,8 +66,17 @@ check "locked items have no move actions" '! "$T" tree | grep "id=com.apple.menu
 if "$T" tree | grep -q "Show real icons"; then skip "real icons (Screen Recording not granted)"; fi
 
 # Reorder: move an item one step left and back, relative to its current neighbor.
-# Single-item apps only, so the item's position in the bar is unambiguous.
-ITEM=${REORDER_ITEM:-$(shown | tr ' ' '\n' | grep -x -f <(movable) | grep -v -e '|' -e '/' -e "^$BUNDLE$" | sed -n 2p)}
+# The item and its left neighbor are single-button apps, so bar positions are unambiguous.
+pick_reorder_item() {
+    local row prev=; row=$(shown | tr ' ' '\n')
+    for id in $row; do
+        if movable | grep -qx "$id" && ! echo "$id$prev" | grep -q -e '|' -e '/' && [ -n "$prev" ] && [ "$prev" != "$BUNDLE" ]; then
+            echo "$id"; return
+        fi
+        prev=$id
+    done
+}
+ITEM=${REORDER_ITEM:-$(pick_reorder_item)}
 if [ -n "$ITEM" ] && LEFT=$(shown | tr ' ' '\n' | grep -B1 -x "$ITEM" | head -1) && [ "$LEFT" != "$ITEM" ]; then
     LEFT_APP=$(app_of "$LEFT"); ITEM_APP=$(app_of "$ITEM")
     # True if the last bar item of app $1 comes before the last of app $2.
@@ -119,6 +134,7 @@ if [ -n "$TOGGLE" ]; then
     check "shown again for cleanup" 'wait_for "\"$T\" bar | grep -qw $TOGGLE"'
 fi
 
+[ -n "$icon_was_hidden" ] && "$T" act "Show menu bar icon" >/dev/null
 "$T" act Done >/dev/null
 check "Done closes settings" 'wait_for "! settings_open" 4'
 check "app keeps running" 'pgrep -f "$APP" >/dev/null'
