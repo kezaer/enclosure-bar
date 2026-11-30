@@ -1,12 +1,9 @@
 #!/bin/bash
-# Compiles the app sources (without the app's entry point) with the unit tests and runs them.
 set -eu
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-# Tests must never leave settings files behind (an account with tens of
-# thousands of them stops saving settings). Other apps may write there during
-# the run, so only files this test binary or Enclosure Bar would create count.
+# macOS stops saving settings for an account with tens of thousands of settings files.
 ours='unit-tests|enclosure'
 prefs_before=$(ls ~/Library/Preferences | grep -i -E "$ours" | sort)
 export MACOSX_DEPLOYMENT_TARGET=27.0

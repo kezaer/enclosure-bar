@@ -1,5 +1,4 @@
 #!/bin/sh
-# Builds EnclosureBar.app in the project directory.
 set -eu
 cd "$(dirname "$0")"
 
@@ -22,7 +21,7 @@ swiftc -swift-version 5 -O \
     $(find Sources -name '*.swift' | sort) "$obj/visibility.o" \
     -o "$bundle/Contents/MacOS/enclosure-bar"
 
-# Embed Sparkle. The app is not sandboxed, so Sparkle's XPC services are not needed.
+# The app is not sandboxed, so Sparkle's XPC services are not needed.
 rm -rf "$bundle/Contents/Frameworks"
 mkdir -p "$bundle/Contents/Frameworks"
 ditto Vendor/Sparkle/Sparkle.framework "$bundle/Contents/Frameworks/Sparkle.framework"
@@ -33,7 +32,6 @@ rm -rf "$bundle/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" \
 mkdir -p "$bundle/Contents/Resources"
 cp Vendor/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
 
-# App icon: every size macOS asks for, from the 1024 px master.
 iconset="$obj/AppIcon.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do

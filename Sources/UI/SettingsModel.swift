@@ -1,17 +1,13 @@
 import AppKit
 import ServiceManagement
 
-/// One status item as listed in Settings.
 struct SettingsItem: Identifiable {
     let id: String
-    /// The group this item belongs to. Items of one group always move between rows together.
     let group: String
     let name: String
     let icon: NSImage
-    /// Why the item cannot be hidden, if it cannot.
     let note: String?
 
-    /// Control Center and the clock always stay at the trailing end of the menu bar.
     var isPinned: Bool { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains(group) }
 }
 
@@ -20,17 +16,12 @@ struct SettingsContents {
     let groups: [String: Group]
     let hiddenGroups: [String]
     let index: SettingIndex
-    /// A problem worth showing, such as System Settings being unreadable.
     var notice: String? = nil
 }
 
-/// The full desired state after one edit.
 struct SettingsChoice {
-    /// Hidden group ids, in pill order (may repeat for multi-item groups).
     let hidden: [String]
-    /// Visible item ids, in menu bar order.
     let shown: [String]
-    /// Items that must be dragged into place in the menu bar.
     let moved: Set<String>
 }
 
@@ -44,7 +35,6 @@ final class SettingsModel {
     enum Event {
         case edit(generation: Int, SettingsChoice)
         case refreshPreviews
-        /// Re-read the rows, e.g. after Enclosure Bar's own icon appears or goes.
         case reloadRows
     }
 
@@ -66,12 +56,10 @@ final class SettingsModel {
     var drag: Drag?
     var hovered: String?
 
-    /// The widest the window may grow, set from the screen it opens on.
     var maxWidth: CGFloat = 1200
     var screenCaptureGranted = false
     var loginStatus = SMAppService.Status.notRegistered
 
-    // Layout feedback from the view, in the "settings" coordinate space.
     @ObservationIgnored var tileFrames = [String: CGRect]()
     @ObservationIgnored var rowFrames = [Row: CGRect]()
 
@@ -82,7 +70,6 @@ final class SettingsModel {
     @ObservationIgnored var onDone: () -> Void = {}
     @ObservationIgnored var makeDiagnostics: () async -> String = { "" }
 
-    /// Copies a troubleshooting report to the clipboard.
     func copyDiagnostics() async {
         guard !isCollectingDiagnostics else { return }
         isCollectingDiagnostics = true
@@ -108,8 +95,6 @@ final class SettingsModel {
         return "Click an item to move it to the other row. Drag to reorder."
     }
 
-    // MARK: Loading
-
     func load(_ contents: SettingsContents) {
         items = Dictionary(contents.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         hidden = contents.hiddenGroups.flatMap { group in contents.items.filter { $0.group == group }.map(\.id) }
@@ -117,7 +102,6 @@ final class SettingsModel {
         if let notice = contents.notice { error = notice }
     }
 
-    /// Replaces icons with fresh captures without touching the rows.
     func updateIcons(from contents: SettingsContents) {
         for item in contents.items where items[item.id] != nil { items[item.id] = item }
     }
@@ -138,16 +122,12 @@ final class SettingsModel {
 
     func showError(_ message: String) { error = message }
 
-    // MARK: Interaction
-
     func toggle(_ id: String) {
         guard let item = items[id], !item.isPinned else { return }
         let toHidden = shown.contains(id)
         move(item, toHidden: toHidden, before: toHidden ? nil : shown.first { items[$0]?.isPinned == true }, placeOnBar: false)
     }
 
-    /// Moves an item one place within its row (keyboard and Accessibility
-    /// alternative to dragging). Pinned items and the slots after them are fixed.
     func nudge(_ id: String, by offset: Int) {
         guard let item = items[id], !item.isPinned else { return }
         let row: Row = hidden.contains(id) ? .hidden : .shown
@@ -186,9 +166,6 @@ final class SettingsModel {
         move(drag.item, toHidden: target == .hidden, before: drag.before, placeOnBar: true)
     }
 
-    /// The item the dragged item would be inserted before, or nil for the end.
-    /// The items an insertion is positioned among: when crossing rows, the
-    /// item's whole group moves, so none of its members count.
     private func peers(in row: Row, for item: SettingsItem) -> [String] {
         let crossing = hidden.contains(item.id) != (row == .hidden)
         return ids(in: row).filter { crossing ? items[$0]?.group != item.group : $0 != item.id }
@@ -198,13 +175,12 @@ final class SettingsModel {
         peers(in: row, for: item).first { id in
             if row == .shown && items[id]?.isPinned == true { return true }
             guard let frame = tileFrames[id] else { return false }
-            if frame.minY > point.y { return true }  // On a later line.
-            if frame.maxY < point.y { return false } // On an earlier line.
+            if frame.minY > point.y { return true }
+            if frame.maxY < point.y { return false }
             return frame.midX > point.x
         }
     }
 
-    /// Where the insertion marker goes while dragging, in the "settings" space.
     var insertionMarker: CGRect? {
         guard let drag, let row = drag.target, !drag.refused else { return nil }
         let peers = peers(in: row, for: drag.item)
@@ -254,8 +230,6 @@ final class SettingsModel {
         events.continuation.finish()
         onDone()
     }
-
-    // MARK: System settings
 
     func refreshPermissions() {
         let granted = Permissions.screenCapture

@@ -1,7 +1,5 @@
 import AppKit
 
-/// Opens the pill on a plain click in an empty part of the menu bar and
-/// dismisses it on any click elsewhere.
 @MainActor
 final class MenuBarClickMonitor {
     private var monitors = [Any]()
@@ -41,7 +39,6 @@ final class MenuBarClickMonitor {
         }
     }
 
-    /// The display whose menu bar strip contains `point`.
     private func barScreen(at point: CGPoint) -> NSScreen? {
         guard let primary = NSScreen.screens.first else { return nil }
         let cocoa = NSPoint(x: point.x, y: primary.frame.maxY - point.y)
@@ -53,7 +50,7 @@ final class MenuBarClickMonitor {
     }
 
     /// MenuBarAgent may deliver our status button's mouse-down globally and
-    /// forward its mouse-up to AppKit. Let the button toggle the pill itself.
+    /// forward its mouse-up to AppKit.
     private func isOwnStatusButton(at point: CGPoint) -> Bool {
         guard let screen = barScreen(at: point), let primary = NSScreen.screens.first else { return false }
         let top = primary.frame.maxY - screen.frame.maxY
@@ -63,7 +60,6 @@ final class MenuBarClickMonitor {
     }
 
     private func isBlankBar(at point: CGPoint) -> Bool {
-        // Reject clicks outside a display's top strip before any AX IPC.
         guard let screen = barScreen(at: point), let primary = NSScreen.screens.first else { return false }
         func bar(at y: CGFloat) -> AXUIElement? {
             guard let hit = AX.hitTest(CGPoint(x: point.x, y: y)), AX.role(hit) == "AXMenuBar" else { return nil }

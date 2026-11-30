@@ -18,7 +18,6 @@ struct AppIcon: View {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom),
                               lineWidth: 4)
-            // The capsule that holds the menu bar items, with three of them inside.
             Capsule().fill(.white.opacity(0.16))
                 .overlay(Capsule().strokeBorder(.white.opacity(0.55), lineWidth: 6))
                 .frame(width: 560, height: 210)

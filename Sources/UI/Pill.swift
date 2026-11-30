@@ -16,14 +16,12 @@ final class PillModel {
     var scrolls = false
 }
 
-/// The floating capsule under the menu bar that holds the hidden items.
 @MainActor
 final class PillPanel {
     private let model = PillModel()
     private let panel: Panel
     private let host: NSHostingView<PillView>
-    /// Room around the capsule for its shadow.
-    private static let margin: CGFloat = 18
+    private static let shadowRoom: CGFloat = 18
 
     var isVisible: Bool { panel.isVisible }
 
@@ -36,7 +34,7 @@ final class PillPanel {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        host = FirstClickHostingView(rootView: PillView(model: model, margin: Self.margin, open: open, openSettings: openSettings))
+        host = FirstClickHostingView(rootView: PillView(model: model, margin: Self.shadowRoom, open: open, openSettings: openSettings))
         panel.contentView = host
         panel.onCancel = { [weak panel] in panel?.orderOut(nil) }
     }
@@ -67,7 +65,7 @@ final class PillPanel {
             size.width = maxWidth
         }
         let frame = NSRect(x: (area.midX - size.width / 2).rounded(),
-                           y: area.maxY - size.height + Self.margin - 6,
+                           y: area.maxY - size.height + Self.shadowRoom - 6,
                            width: size.width, height: size.height)
         let wasVisible = panel.isVisible
         panel.setFrame(frame, display: true)
@@ -75,7 +73,7 @@ final class PillPanel {
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         // With Keyboard navigation on, AppKit focuses the first button and draws
-        // its focus ring. Open with nothing focused; Tab still moves to the icons.
+        // its focus ring.
         panel.makeFirstResponder(nil)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.14
@@ -83,7 +81,6 @@ final class PillPanel {
         }
     }
 
-    /// Redraws in place if visible, keeping the current display.
     func refresh(groups: [Group]) {
         if panel.isVisible { show(groups: groups, on: panel.screen) }
     }
@@ -93,8 +90,6 @@ final class PillPanel {
         panel.orderOut(nil)
     }
 
-    /// A panel that can take key status (for hover and Escape) without
-    /// activating the app.
     private final class Panel: NSPanel {
         var onCancel: () -> Void = {}
         override var canBecomeKey: Bool { true }
@@ -106,7 +101,6 @@ final class PillPanel {
     }
 }
 
-/// Lets the first click on an inactive panel reach its buttons.
 final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
@@ -185,7 +179,6 @@ private struct PillButtonStyle: ButtonStyle {
     }
 }
 
-/// A menu bar icon at its native size, scaled down only if too tall.
 struct MenuIcon: View {
     let image: NSImage
     var maxHeight: CGFloat = IconRenderer.maxHeight

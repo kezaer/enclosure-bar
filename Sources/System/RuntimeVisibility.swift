@@ -16,12 +16,10 @@ final class RuntimeVisibility {
     private let service = EBVisibility()
     private var applied: Set<String>?
     private(set) var excluded = Set<String>()
-    /// While suspended the rule is lifted but remembered, and re-applied on resume.
     private(set) var isSuspended = false
 
     nonisolated static var isSupported: Bool { EBVisibility.isSupported() }
 
-    /// Whether this copy of the app can use the allow-list right now.
     static var isAvailable: Bool { isSupported && isInApplicationsFolder(Bundle.main.bundleURL) }
 
     nonisolated static func isInApplicationsFolder(_ url: URL) -> Bool {

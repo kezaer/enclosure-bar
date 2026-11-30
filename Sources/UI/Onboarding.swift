@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The permissions Enclosure Bar asks for, re-read while the window is open
-/// because they are granted in System Settings.
 @MainActor @Observable
 final class PermissionsModel {
     private(set) var accessibility = Permissions.accessibility
@@ -17,7 +15,6 @@ final class PermissionsModel {
         if accessibility && !wasTrusted { onAccessibilityGranted() }
     }
 
-    /// The first request shows macOS's prompt; later ones open System Settings.
     func requestAccessibility() {
         Permissions.requestAccessibility(prompt: !askedForAccessibility)
         askedForAccessibility = true
@@ -29,7 +26,6 @@ final class PermissionsModel {
     }
 }
 
-/// First-run window: lists each permission with a button that starts granting it.
 @MainActor
 final class OnboardingWindow: NSObject, NSWindowDelegate {
     static var isNeeded: Bool { !Permissions.accessibility }
@@ -56,8 +52,6 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         window.center()
         self.window = window
 
-        // Granting happens in System Settings; come back to the front once the
-        // required permission is in place.
         model.onAccessibilityGranted = { [weak self] in
             EBActivateApp()
             self?.window?.makeKeyAndOrderFront(nil)
@@ -83,8 +77,6 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
 
-    /// Closing after Accessibility is allowed counts as Continue, so saved
-    /// choices are still applied.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if Permissions.accessibility { finish() } else { close() }
         return false

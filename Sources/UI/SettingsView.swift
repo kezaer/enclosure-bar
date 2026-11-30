@@ -26,15 +26,12 @@ struct SettingsView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)
         }
-        // Grow to fit the longer row on one line, wrapping only on narrow screens.
         .frame(minWidth: 640, maxWidth: model.maxWidth)
         .fixedSize(horizontal: true, vertical: false)
         .coordinateSpace(.named(space))
         .overlay(alignment: .topLeading) { DragOverlay(model: model) }
     }
 }
-
-// MARK: - Rows
 
 private struct RowCard: View {
     let model: SettingsModel
@@ -119,8 +116,6 @@ private struct Tile: View {
             .accessibilityIdentifier(item.id)
             .accessibilityAction { model.toggle(item.id) }
             .accessibilityActions {
-                // Items that can't be hidden (Enclosure Bar's own icon) can still
-                // be reordered; only Control Center and the clock are fixed.
                 if !isLocked { Button("Move to Other Row") { model.toggle(item.id) } }
                 if !item.isPinned {
                     Button("Move Left") { model.nudge(item.id, by: -1) }
@@ -134,7 +129,6 @@ private struct TileLabel: View {
     let item: SettingsItem
     var highlighted = false
 
-    /// The app's own icon follows the style picked below, live.
     private var icon: NSImage {
         item.group == Bundle.main.bundleIdentifier ? Preferences.shared.iconStyle.image : item.icon
     }
@@ -156,7 +150,6 @@ private struct TileLabel: View {
     }
 }
 
-/// The floating tile and insertion marker while dragging.
 private struct DragOverlay: View {
     let model: SettingsModel
 
@@ -180,8 +173,6 @@ private struct DragOverlay: View {
         .allowsHitTesting(false)
     }
 }
-
-// MARK: - Options
 
 private struct OptionsSection: View {
     @Bindable var model: SettingsModel
@@ -209,7 +200,6 @@ private struct OptionsSection: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .labelsHidden()
-                    // Its tile in the Menu Bar row comes and goes with it.
                     .onChange(of: preferences.showsStatusIcon) { model.requestReload() }
             }
             OptionRow(title: "Show who is recording",
@@ -245,8 +235,6 @@ private struct OptionsSection: View {
                 Button("Copy Diagnostics") { Task { await model.copyDiagnostics() } }
                     .disabled(model.isCollectingDiagnostics)
             }
-            // Screen Recording lets the app capture the real menu bar icons.
-            // Only worth a row while it is missing.
             if !model.screenCaptureGranted {
                 OptionRow(title: "Show real icons", detail: "Allow Screen Recording so Enclosure Bar can show the actual menu bar icons") {
                     Button("Allow…") { model.requestScreenCapture() }
@@ -293,7 +281,6 @@ private struct Footer: View {
                     .textSelection(.enabled)
             } else {
                 if model.pending > 0 { ProgressView().controlSize(.small) }
-                // An overlay, so changing hover text never resizes the window.
                 Color.clear
                     .frame(maxWidth: .infinity, minHeight: 20)
                     .overlay(alignment: .leading) {
@@ -313,9 +300,6 @@ private struct Footer: View {
     }
 }
 
-// MARK: - Layout
-
-/// Lays out subviews left to right, wrapping onto new lines.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 

@@ -1,13 +1,5 @@
 #!/bin/bash
-# Accessibility-only test pass against an installed Enclosure Bar.
-#
 #   SPACE=<managed space id> Tests/run-ax-tests.sh
-#
-# Settings is moved to another desktop (SPACE, see `defaults read com.apple.spaces`)
-# so the run stays out of your way, and every button is driven through
-# Accessibility. Reordering the real menu bar is the one exception: the app itself
-# does that with a synthetic Command-drag, the only way macOS allows.
-# The run puts the menu bar and preferences back the way it found them.
 #
 # Optional: APP (default /Applications/EnclosureBar.app), REORDER_ITEM and
 # TOGGLE_ITEM (Settings tile ids; picked automatically when unset).
@@ -23,21 +15,18 @@ swiftc -O AXDriver.swift -o "$T" -F /System/Library/PrivateFrameworks -framework
 pass=0; fail=0; skip=0
 check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
 skip() { echo "SKIP  $1"; skip=$((skip+1)); }
-# Polls a condition instead of sleeping a fixed time.
 wait_for() { local cond=$1 timeout=${2:-12} i; for ((i = 0; i < timeout * 4; i++)); do eval "$cond" && return 0; sleep 0.25; done; return 1; }
 settings_open() { "$T" tree >/dev/null 2>&1; }
-# Edits are done once the footer no longer says the menu bar is updating.
 idle() { wait_for '! "$T" tree 2>/dev/null | grep -q "Updating the menu bar"' 20; }
 shown() { "$T" row | sed 's/ || .*//'; }
 hidden() { "$T" row | sed 's/.* || //'; }
 movable() { "$T" tree | grep 'actions=.*Move Left' | sed 's/.*id=\([^ ]*\) .*/\1/'; }
 app_of() { local id=${1%%/*}; echo "${id%%|*}"; }
 open_settings() {
-    open -a "$APP"; open -a "$APP"   # the second open (reopen) shows Settings
+    open -a "$APP"; open -a "$APP"
     wait_for settings_open 30 && "$T" toSpace "$SPACE" >/dev/null
 }
 
-# Restore preferences even if the run stops early.
 saved_style=$(defaults read $BUNDLE StatusIconStyle 2>/dev/null || true)
 saved_icon=$(defaults read $BUNDLE ShowStatusIcon 2>/dev/null || true)
 cleanup() {
@@ -52,7 +41,6 @@ trap 'cleanup; rm -rf "$work"' EXIT
 
 HOME_SPACE=$("$T" space)
 open_settings
-# The style picker only shows while the menu bar icon is shown.
 icon_was_hidden=
 if [ "$("$T" value "Show menu bar icon")" = 0 ]; then
     icon_was_hidden=1; "$T" act "Show menu bar icon" >/dev/null
@@ -66,8 +54,6 @@ check "decorative symbols hidden" '! "$T" tree | grep -q "Rectangle"'
 check "locked items have no move actions" '! "$T" tree | grep "id=com.apple.menuextra.clock" | grep -q "Move"'
 if "$T" tree | grep -q "Show real icons"; then skip "real icons (Screen Recording not granted)"; fi
 
-# Reorder: move an item one step left and back, relative to its current neighbor.
-# The item and its left neighbor are single-button apps, so bar positions are unambiguous.
 pick_reorder_item() {
     local row prev=; row=$(shown | tr ' ' '\n')
     for id in $row; do
@@ -80,7 +66,6 @@ pick_reorder_item() {
 ITEM=${REORDER_ITEM:-$(pick_reorder_item)}
 if [ -n "$ITEM" ] && LEFT=$(shown | tr ' ' '\n' | grep -B1 -x "$ITEM" | head -1) && [ "$LEFT" != "$ITEM" ]; then
     LEFT_APP=$(app_of "$LEFT"); ITEM_APP=$(app_of "$ITEM")
-    # True if the last bar item of app $1 comes before the last of app $2.
     before_in_bar() {
         local order; order=$("$T" bar | tr ' ' '\n')
         local a b; a=$(echo "$order" | grep -n -x "$1" | tail -1 | cut -d: -f1); b=$(echo "$order" | grep -n -x "$2" | tail -1 | cut -d: -f1)
@@ -96,7 +81,6 @@ else
     skip "reorder (no movable item with a left neighbor)"
 fi
 
-# Hide and show one item. Single-item apps only, so the bar check is unambiguous.
 TOGGLE=${TOGGLE_ITEM:-$(movable | grep -v -e '|' -e '/' -e '^com.apple.' -e "^$BUNDLE$" | grep -x -f <(shown | tr ' ' '\n') | head -1)}
 if [ -n "$TOGGLE" ]; then
     "$T" act "$TOGGLE" >/dev/null; hidden_item=$TOGGLE; idle
@@ -113,7 +97,6 @@ fi
 check "style Middle Dot saved" 'wait_for "[ \"\$(defaults read $BUNDLE StatusIconStyle)\" = middleDot ]" 4'
 "$T" act Ring >/dev/null
 check "style Ring saved" 'wait_for "[ \"\$(defaults read $BUNDLE StatusIconStyle)\" = ring ]" 4'
-# Put the user's style back through the UI so the running app picks it up.
 style_label() { case $1 in middleDot) echo "Middle Dot" ;; verticalDots) echo "Vertical Dots" ;; *) echo "$(echo "${1:0:1}" | tr a-z A-Z)${1:1}" ;; esac; }
 "$T" act "$(style_label "${saved_style:-middleDot}")" >/dev/null
 
@@ -125,7 +108,6 @@ check "icon toggle hides the status item" 'wait_for "! \"$T\" bar | grep -q $BUN
 check "icon toggle shows the status item" 'wait_for "\"$T\" bar | grep -q $BUNDLE" 4'
 check "own tile returns with the icon" 'wait_for "\"$T\" row | grep -q $BUNDLE" 8'
 
-# Quit restores hidden items; relaunch hides them again.
 if [ -n "$TOGGLE" ]; then
     "$T" act "$TOGGLE" >/dev/null; hidden_item=$TOGGLE; idle
     "$T" act Done >/dev/null
@@ -138,7 +120,6 @@ if [ -n "$TOGGLE" ]; then
     check "shown again for cleanup" 'wait_for "\"$T\" bar | grep -qw $TOGGLE"'
 fi
 
-# Put the icon back as it was, by the switch's actual state.
 if [ -n "$icon_was_hidden" ] && [ "$("$T" value "Show menu bar icon")" = 1 ]; then
     "$T" act "Show menu bar icon" >/dev/null
     wait_for '[ "$("$T" value "Show menu bar icon")" = 0 ]' 4

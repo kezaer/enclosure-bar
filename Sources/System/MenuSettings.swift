@@ -1,6 +1,5 @@
 import AppKit
 
-/// The switches in System Settings → Menu Bar, keyed by lowercased identifier or label.
 struct SettingIndex {
     let switches: [String: [AXUIElement]]
 
@@ -16,7 +15,6 @@ struct SettingIndex {
     }
 }
 
-/// Drives System Settings → Menu Bar through Accessibility.
 enum MenuSettings {
     private static let bundleID = "com.apple.systempreferences"
     private static let paneURL = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!
@@ -30,7 +28,6 @@ enum MenuSettings {
         return AX.children(AXUIElementCreateApplication(app.processIdentifier), "AXWindows")
     }
 
-    /// Finds the Menu Bar pane by a stable control identifier, independent of language.
     private static func read() -> SettingIndex? {
         func visit(_ element: AXUIElement, depth: Int) -> SettingIndex? {
             guard depth < 10 else { return nil }
@@ -65,7 +62,6 @@ enum MenuSettings {
         if let pane = windows.lazy.compactMap({ button(in: $0, depth: 0) }).first { AX.press(pane) }
     }
 
-    /// Opens the Menu Bar pane in the background if needed and indexes its switches.
     @MainActor static func load() async throws -> SettingIndex {
         guard Permissions.accessibility else { throw BarError(AX.permissionHint) }
         if let current = read() { return current }

@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// Presents Settings and feeds its edits, one at a time, to the engine.
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     private let model = SettingsModel()
     private var window: NSWindow?
 
-    /// Shows the window and processes edits until it closes.
     func run(_ contents: SettingsContents,
              apply: (SettingsChoice) async throws -> [String],
              reload: () async throws -> SettingsContents,
@@ -26,8 +24,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             self.window = nil
         }
 
-        // Edits are consumed in order, even after the window closes, so the
-        // last change always finishes.
         for await event in model.events.stream {
             switch event {
             case .refreshPreviews:
@@ -36,7 +32,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
             case .reloadRows:
                 guard !model.isClosing, model.pending == 0 else { continue }
-                // Give the menu bar a moment to add or remove the item.
                 try? await Task.sleep(for: .milliseconds(600))
                 do { model.load(try await reload()) } catch { model.showError(error.localizedDescription) }
 
@@ -44,8 +39,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 guard generation == model.generation else { continue }
                 // Reordering drags items in the menu bar, which takes focus away
                 // from this app; a normal window would drop behind other apps'
-                // windows until the move ends. Float it meanwhile, then give
-                // focus back.
+                // windows until the move ends.
                 let wasActive = NSApp.isActive && window.isKeyWindow
                 window.level = .floating
                 defer {

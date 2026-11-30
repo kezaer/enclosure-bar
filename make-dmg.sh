@@ -1,10 +1,4 @@
 #!/bin/sh
-# Packs an app into a disk image whose window shows the app next to an
-# Applications shortcut inside the enclosure, so it installs by dragging one
-# onto the other. The background comes from Assets/render-dmg-background.swift,
-# which also defines the icon positions used below.
-#
-#   ./make-dmg.sh EnclosureBar.app dist/EnclosureBar.dmg
 set -eu
 app=${1:?usage: ./make-dmg.sh <app> <dmg>}
 dmg=${2:?usage: ./make-dmg.sh <app> <dmg>}
@@ -22,13 +16,12 @@ detach() {
     done
     hdiutil detach -quiet -force "$mount"
 }
-# Never delete the work folder while the image is still mounted inside it.
 trap 'detach && rm -rf "$work"' EXIT
 
 # A writable image first, so Finder can save the window layout into it.
 mkdir "$work/stage"
 ditto "$app" "$work/stage/$name.app"
-SetFile -a E "$work/stage/$name.app"   # hide the .app extension
+SetFile -a E "$work/stage/$name.app"
 ln -s /Applications "$work/stage/Applications"
 here=$(dirname "$0")
 mkdir "$work/stage/.background"

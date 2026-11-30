@@ -2,11 +2,8 @@ import AppKit
 import CoreAudio
 import CoreMediaIO
 
-/// Reports whether any microphone or camera is in use.
-///
 /// While the allow-list is active, macOS also hides the menu bar indicator that
-/// names the app recording. The app lifts the rule while capture runs so that
-/// indicator stays visible. Polled, and only while a rule could hide it.
+/// names the app recording.
 @MainActor
 final class CaptureMonitor {
     private var timer: Timer?

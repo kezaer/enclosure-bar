@@ -1,8 +1,7 @@
 import AppKit
 
 /// Kilobat has one System Settings switch but three independent buttons, each
-/// with a live-observed preference. Model the buttons by preference key so a
-/// changing ping, SSID or AX order can never swap them.
+/// with a live-observed preference.
 enum Kilobat {
     static let owner = "co.seifi.kilobat"
     static let buttons = [
@@ -19,14 +18,12 @@ enum Kilobat {
         buttons.first { group.id == id(for: $0.0) }?.0
     }
 
-    /// Splits Kilobat's single app group into one row per button.
     static func rows(_ original: Group) -> [Group] {
         buttons.map { key, title in
             Group(id: id(for: key), name: "Kilobat · " + title, settingsNames: original.settingsNames, glyphs: [])
         }
     }
 
-    /// Identifies which button a live item is, from its help text or label.
     static func key(for item: Item) -> String? {
         let help = AX.string(item.element, "AXHelp").lowercased()
         let label = item.label.lowercased()
@@ -50,9 +47,6 @@ enum Kilobat {
         }
     }
 
-    /// Flips one button and identifies the item that appeared or disappeared by
-    /// diffing AX elements. Works for unlabeled or localized icons and never
-    /// touches a sibling. Optionally captures the button before it disappears.
     @MainActor static func change(_ key: String, on: Bool, capture: Bool = false) async throws -> (item: Item?, glyph: Glyph?) {
         precondition(!(capture && on), "Only a disappearing button can be captured beforehand.")
         let before = try Inventory.read()[owner]?.items ?? []

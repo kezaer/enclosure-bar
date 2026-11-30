@@ -1,5 +1,4 @@
 #!/bin/sh
-# Downloads the pinned Sparkle release into Vendor/Sparkle (not committed).
 set -eu
 cd "$(dirname "$0")"
 version=2.10.1

@@ -1,14 +1,7 @@
 import AppKit
 
-/// Turns menu bar captures into clean icons.
-///
-/// A capture includes the menu bar behind the icon. When that background is a
-/// flat color it is removed (color-to-alpha), the result is trimmed to the
-/// drawn pixels, and monochrome icons become template images so they follow
-/// the current appearance. Colored icons keep their colors.
 @MainActor
 enum IconRenderer {
-    /// Icons are drawn no taller than this, in points.
     static let maxHeight: CGFloat = 18
 
     private static let cache = NSCache<NSData, NSImage>()
@@ -57,9 +50,6 @@ enum IconRenderer {
         return image
     }
 
-    /// Removes a flat background, trims, and marks monochrome icons as templates.
-    /// Returns nil when the background is not flat enough to remove safely.
-    /// The returned image's size is in pixels; the caller applies the scale.
     private static func clean(_ bitmap: Bitmap) -> NSImage? {
         guard let background = bitmap.flatBorderColor() else { return nil }
         var output = bitmap
@@ -68,7 +58,7 @@ enum IconRenderer {
         for y in 0..<bitmap.height {
             for x in 0..<bitmap.width {
                 let pixel = bitmap[x, y]
-                let (alpha, color) = removing(background, from: pixel)
+                let (alpha, color) = colorToAlpha(removing: background, from: pixel)
                 output[x, y] = Pixel(premultiplying: color, alpha: alpha)
                 guard alpha > 0.06 else { continue }
                 minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
@@ -83,9 +73,9 @@ enum IconRenderer {
         return image
     }
 
-    /// GIMP-style color-to-alpha: the least alpha that explains `pixel` as a
-    /// blend of some color over `background`.
-    private static func removing(_ background: RGB, from pixel: Pixel) -> (Double, RGB) {
+    private static let noiseAlpha = 0.035
+
+    private static func colorToAlpha(removing background: RGB, from pixel: Pixel) -> (Double, RGB) {
         let c = pixel.rgb
         func channelAlpha(_ value: Double, _ bg: Double) -> Double {
             if value > bg { return (value - bg) / (1 - bg) }
@@ -94,14 +84,11 @@ enum IconRenderer {
         }
         var alpha = max(channelAlpha(c.r, background.r), channelAlpha(c.g, background.g), channelAlpha(c.b, background.b))
         alpha = min(1, alpha) * pixel.alpha
-        // Ignore compression-level noise in the background.
-        if alpha < 0.035 { return (0, RGB(r: 0, g: 0, b: 0)) }
+        if alpha < noiseAlpha { return (0, RGB(r: 0, g: 0, b: 0)) }
         func unblend(_ value: Double, _ bg: Double) -> Double { min(1, max(0, (value - bg) / alpha + bg)) }
         return (alpha, RGB(r: unblend(c.r, background.r), g: unblend(c.g, background.g), b: unblend(c.b, background.b)))
     }
 }
-
-// MARK: - Pixel access
 
 struct RGB {
     var r, g, b: Double
@@ -121,7 +108,6 @@ struct Pixel {
 
     var alpha: Double { Double(a) / 255 }
 
-    /// Straight (unpremultiplied) color.
     var rgb: RGB {
         guard a > 0 else { return RGB(r: 0, g: 0, b: 0) }
         let scale = 255 * alpha
@@ -138,7 +124,6 @@ struct Pixel {
     }
 }
 
-/// A premultiplied RGBA8 copy of an image.
 struct Bitmap {
     let width: Int
     let height: Int
@@ -164,7 +149,6 @@ struct Bitmap {
         set { pixels[y * width + x] = newValue }
     }
 
-    /// The median border color, if nearly the whole border is that color.
     func flatBorderColor() -> RGB? {
         guard width >= 3, height >= 3 else { return nil }
         var border = [RGB]()
@@ -173,7 +157,6 @@ struct Bitmap {
         func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
         let background = RGB(r: median(border.map(\.r)), g: median(border.map(\.g)), b: median(border.map(\.b)))
         let matching = border.filter { $0.distance(to: background) < 0.1 }.count
-        // Opaque border required: a transparent capture has nothing to remove.
         let opaque = (0..<width).allSatisfy { self[$0, 0].a > 250 }
         return opaque && Double(matching) / Double(border.count) >= 0.8 ? background : nil
     }

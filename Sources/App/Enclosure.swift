@@ -1,26 +1,17 @@
 import AppKit
 
-/// Owns the selection and every change Enclosure Bar makes to the menu bar.
-///
-/// An item can be hidden three ways: Kilobat's own preferences, a System
-/// Settings → Menu Bar switch, or the runtime visibility service for apps
-/// without a switch. Each change is recorded in `state.owned` before it is
-/// made, so quitting, removal and crash recovery can always undo it.
 @MainActor
 final class Enclosure {
     let store = Store()
     let gate = SerialGate()
     private let runtime = RuntimeVisibility()
 
-    /// The hidden item that is temporarily in the menu bar so its menu can open.
     private var revealed: Group?
     private var revealWatch: Task<Void, Never>?
     private var attemptedPreviews = Set<String>()
     private var fetchingPreviews = false
 
-    /// Set by the app while it is shutting down; long-running work stops early.
     var isStopping = false
-    /// Called when saved icons change, so visible UI can redraw.
     var onGlyphsChanged: () -> Void = {}
     var onError: (Error) -> Void = { _ in }
 
@@ -28,15 +19,12 @@ final class Enclosure {
     var hasOwnedChanges: Bool { !store.state.owned.isEmpty }
     var hasRuntimeRule: Bool { !runtime.excluded.isEmpty }
 
-    /// Runs `work` under the gate and reports failures.
     func perform(_ work: @escaping @MainActor () async throws -> Void) {
         Task {
             guard !isStopping else { return }
             do { try await gate.run(work) } catch { onError(error) }
         }
     }
-
-    // MARK: Hiding and restoring
 
     private func control(for group: Group, in index: SettingIndex) throws -> AXUIElement {
         guard let box = index.control(for: group) else {
@@ -86,12 +74,9 @@ final class Enclosure {
         }
     }
 
-    /// Re-applies the saved selection at launch.
     func applySaved() async throws {
-        let index = try await switches(for: store.state.groups)
+        let index = try await switchesIfNeeded(for: store.state.groups)
         if let legacy = store.state.group(Kilobat.owner) {
-            // Older versions used Kilobat's single System Settings switch. Keep
-            // the buttons Kilobat itself had enabled under that switch.
             if store.state.owned.contains(legacy.id) { try await restore(legacy, in: index) }
             for var row in Kilobat.rows(legacy) {
                 guard let key = Kilobat.key(for: row), Kilobat.isOn(key), store.state.group(row.id) == nil else { continue }
@@ -102,22 +87,15 @@ final class Enclosure {
             store.state.owned.remove(legacy.id)
         }
         try await migrateToRuntime(in: index)
-        // Outside an Applications folder macOS can't apply the allow-list without
-        // hiding this app too, so those apps stay visible until the app is moved.
         for group in store.state.groups where !group.isRuntime || RuntimeVisibility.isAvailable {
             try await hide(group, in: index)
         }
     }
 
-    /// Third-party apps go through the allow-list, which macOS lifts by itself
-    /// if this app crashes. System items keep their System Settings switch, and
-    /// Kilobat its own per-button preferences.
     private static func prefersRuntime(_ group: Group) -> Bool {
         !group.isKilobat && !group.id.hasPrefix("com.apple.") && RuntimeVisibility.isAvailable
     }
 
-    /// Moves apps that earlier versions hid with their System Settings switch
-    /// onto the allow-list, turning the switch back on.
     private func migrateToRuntime(in index: SettingIndex) async throws {
         for group in store.state.groups where !group.isRuntime && Self.prefersRuntime(group) {
             guard let i = store.state.index(of: group.id) else { continue }
@@ -129,36 +107,27 @@ final class Enclosure {
         }
     }
 
-    /// Restores every switch this app turned off. Used when quitting.
     func restoreAll() async throws {
         revealWatch?.cancel()
         let owned = store.state.groups.filter { store.state.owned.contains($0.id) }
-        let index = try await switches(for: owned)
+        let index = try await switchesIfNeeded(for: owned)
         for group in owned {
             try await restore(group, in: index)
             store.state.owned.remove(group.id)
         }
     }
 
-    /// Lifts the allow-list while a microphone or camera is in use, so macOS
-    /// can show which app records. Re-applied when capture stops.
     func setCaptureActive(_ active: Bool) async throws { try await runtime.setSuspended(active) }
 
-    /// The System Settings switches, read only when one of `groups` needs them.
-    /// Apps on the allow-list and Kilobat never do, so most actions leave
-    /// System Settings alone.
-    private func switches(for groups: [Group]) async throws -> SettingIndex {
+    private func switchesIfNeeded(for groups: [Group]) async throws -> SettingIndex {
         groups.contains(where: \.usesSwitch) ? try await MenuSettings.load() : SettingIndex(switches: [:])
     }
 
-    /// Re-sends the runtime rule after apps launch or quit.
     func refreshRuntimeRule() async throws { try await runtime.refresh() }
 
-    /// A troubleshooting report; see Diagnostics.
     func diagnosticsReport() async -> String {
         let hidden = store.state.groups.map(\.id)
         let runtimeHidden = runtime.excluded.sorted()
-        // Through the gate, so the report never catches a reorder mid-drag.
         return await gate.run {
             await Task.detached(priority: .userInitiated) {
                 await Diagnostics.report(hidden: hidden, runtimeHidden: runtimeHidden)
@@ -169,8 +138,6 @@ final class Enclosure {
     func appLaunched(_ bundleID: String?) {
         for group in store.state.groups where group.ownerID == bundleID { attemptedPreviews.remove(group.id) }
     }
-
-    // MARK: Previews
 
     private func needsPreview(_ id: String) -> Bool {
         store.state.group(id)?.glyphs.contains(where: \.needsCapture) == true
@@ -196,9 +163,7 @@ final class Enclosure {
         }
     }
 
-    /// Briefly shows a hidden item to capture its icon. The ownership record
-    /// stays in place throughout, so a crash mid-capture still restores it.
-    private func recoverPreview(_ group: Group, in index: SettingIndex) async throws {
+    private func captureByRevealing(_ group: Group, in index: SettingIndex) async throws {
         let isAvailable = group.isSystemExtra || !NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty
         guard store.state.owned.contains(group.id), revealed?.id != group.id, !isStopping,
               needsPreview(group.id), isAvailable, attemptedPreviews.insert(group.id).inserted else { return }
@@ -211,12 +176,11 @@ final class Enclosure {
                 if isStopping || !needsPreview(group.id) { break }
             }
         } catch {
-            // Capture is best effort; hiding the item again is what matters.
+            Diagnostics.log("Couldn’t capture \(group.id): \(error.localizedDescription)")
         }
         try await hide(group, in: index)
     }
 
-    /// Captures icons that are still missing while `isWanted` stays true.
     func fetchMissingPreviews(while isWanted: @escaping () -> Bool) {
         guard !fetchingPreviews, !missingPreviews.isEmpty, Permissions.screenCapture else { return }
         fetchingPreviews = true
@@ -225,28 +189,23 @@ final class Enclosure {
             do {
                 for group in missingPreviews {
                     guard isWanted(), !isStopping else { break }
-                    // Other edits can run between turns, so read the switches each time.
-                    try await gate.run { try await recoverPreview(group, in: try await switches(for: [group])) }
+                    try await gate.run { try await captureByRevealing(group, in: try await switchesIfNeeded(for: [group])) }
                 }
             } catch { onError(error) }
         }
     }
 
-    // MARK: Settings window
-
     func settingsContents(using cached: SettingIndex? = nil) async throws -> SettingsContents {
         var index = cached ?? SettingIndex(switches: [:])
         var notice: String?
         if cached == nil {
-            // Without System Settings only its switch-based items are unavailable;
-            // everything else can still be arranged.
             do { index = try await MenuSettings.load() } catch { notice = error.localizedDescription }
         }
         if Permissions.screenCapture {
-            for group in missingPreviews { try await recoverPreview(group, in: index) }
+            for group in missingPreviews { try await captureByRevealing(group, in: index) }
         }
         let (live, slots) = try await Task.detached(priority: .userInitiated) {
-            let live = try Inventory.settingsInventory()
+            let live = try Inventory.inventoryIncludingConcealed()
             return (live, MenuBarOrder.slots(in: live))
         }.value
 
@@ -295,7 +254,6 @@ final class Enclosure {
         case locked(String)
     }
 
-    /// nil means the item is already turned off outside Enclosure Bar and is not listed.
     private func availability(of row: Group, selected: Bool, in index: SettingIndex) -> Availability? {
         if row.id == Bundle.main.bundleIdentifier { return .locked("The Enclosure Bar button stays in the menu bar") }
         guard !selected else { return .available }
@@ -313,8 +271,6 @@ final class Enclosure {
         return .available
     }
 
-    /// Applies one edit from the settings window and returns the resulting
-    /// left-to-right order of the menu bar.
     func apply(_ choice: SettingsChoice, to contents: SettingsContents) async throws -> [String] {
         let wanted = Set(choice.hidden)
         let selected = Set(store.state.groups.map(\.id))
@@ -345,12 +301,9 @@ final class Enclosure {
         }.value
     }
 
-    /// Kilobat and runtime visibility change directly. Reopen System Settings
-    /// only if a switch this edit needs has gone stale.
     private func freshIndex(for ids: Set<String>, in contents: SettingsContents) async throws -> SettingIndex {
         let stale = ids.contains { id in
             guard let group = contents.groups[id], group.usesSwitch else { return false }
-            // Unread (System Settings was unavailable when Settings opened) or gone stale.
             guard let box = contents.index.control(for: group) else { return contents.index.switches.isEmpty }
             return (try? MenuSettings.isOn(box)) == nil
         }
@@ -383,7 +336,6 @@ final class Enclosure {
         do {
             try await hide(record, in: index, capture: true)
         } catch {
-            // Undo this item only; earlier items in the same edit stay hidden.
             if store.state.owned.contains(id) { try await restore(record, in: index) }
             store.state.owned.remove(id)
             store.state.groups.removeAll { $0.id == id }
@@ -391,11 +343,6 @@ final class Enclosure {
         }
     }
 
-    // MARK: Opening a hidden item
-
-    /// Opens a hidden item's menu: directly when its app still exposes the
-    /// menu, otherwise by revealing it in the menu bar and clicking it. The item
-    /// is hidden again once its menu closes.
     func open(groupID: String, glyphIndex: Int) async throws {
         guard let group = store.state.group(groupID), group.glyphs.indices.contains(glyphIndex) else { return }
         let glyph = group.glyphs[glyphIndex]
@@ -405,7 +352,7 @@ final class Enclosure {
             let result = AX.press(native)
             if result == .success || result == .cannotComplete { return }
         }
-        let index = try await switches(for: [group])
+        let index = try await switchesIfNeeded(for: [group])
         revealed = group
         do {
             let item = try await reveal(group, glyph: glyph, in: index)
@@ -438,7 +385,6 @@ final class Enclosure {
     }
 
     private func click(_ item: Item, of group: Group) async throws {
-        // A menu or popover may belong to Control Center or a separate host.
         let hosts = group.id.hasPrefix("com.apple.") ? ["com.apple.controlcenter", "com.apple.notificationcenterui", Inventory.agentID] : []
         let owners = Set([AX.pid(item.element)] + hosts.flatMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).map(\.processIdentifier)
@@ -460,7 +406,7 @@ final class Enclosure {
         var opened = Set<UInt32>()
         if group.isKilobat {
             // A newly inserted item can take its first click before Kilobat
-            // attaches its popover. Retry once if no window opened.
+            // attaches its popover.
             for attempt in 0..<2 where opened.isEmpty {
                 for _ in 0..<12 {
                     opened = Self.windows(of: owners).subtracting(previous)
@@ -476,7 +422,6 @@ final class Enclosure {
         watchUntilClosed(owners: owners, previous: previous, opened: opened)
     }
 
-    /// Keeps the revealed item in place until the windows it opened close.
     private func watchUntilClosed(owners: Set<pid_t>, previous: Set<UInt32>, opened: Set<UInt32>) {
         revealWatch = Task {
             var appeared = opened
@@ -505,14 +450,11 @@ final class Enclosure {
         })
     }
 
-    /// Hides the revealed item again, if there is one.
     func endReveal() async throws {
         revealWatch?.cancel()
         revealWatch = nil
         guard let group = revealed else { return }
-        // Clear first: if hiding fails, the item simply stays visible (and is
-        // still restored on quit) instead of blocking every later action.
         revealed = nil
-        try await hide(group, in: try await switches(for: [group]))
+        try await hide(group, in: try await switchesIfNeeded(for: [group]))
     }
 }

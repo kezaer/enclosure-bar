@@ -1,14 +1,12 @@
 import AppKit
 import ScreenCaptureKit
 
-/// One menu bar window hosted by MenuBarAgent (one per display).
 struct NativeBar {
     let frame: CGRect
     let groups: [String: LiveGroup]
     let placedCount: Int
 }
 
-/// Reads the status items that are currently in the menu bar.
 enum Inventory {
     static let agentID = "com.apple.MenuBarAgent"
 
@@ -53,8 +51,7 @@ enum Inventory {
             }
             bars.append(NativeBar(frame: frame, groups: groups, placedCount: placedCount))
         }
-        // Inactive displays can publish empty remote views. Prefer the most
-        // complete bar and use the primary display as the tie-breaker.
+        // Inactive displays can publish empty remote views.
         let primary = CGDisplayBounds(CGMainDisplayID())
         return bars.sorted { a, b in
             if a.placedCount != b.placedCount { return a.placedCount > b.placedCount }
@@ -62,7 +59,6 @@ enum Inventory {
         }
     }
 
-    /// The status item's remote view inside MenuBarAgent's wrapper groups.
     static func remoteView(in wrapper: AXUIElement, agentPID: pid_t) -> AXUIElement? {
         var element = AX.children(wrapper).first
         while let e = element, AX.pid(e) == agentPID, AX.role(e) == "AXGroup" {
@@ -71,16 +67,13 @@ enum Inventory {
         return element
     }
 
-    /// Whether an item is laid out in a menu bar window. MenuBarAgent can keep a
+    /// MenuBarAgent can keep a
     /// stale copy of the bar whose app items are empty frames at the origin;
     /// those must not count, or the stale copy wins and loses every position.
     static func isPlaced(_ item: CGRect, in bar: CGRect) -> Bool {
         !item.isEmpty && bar.intersects(item)
     }
 
-    /// The item's identifier, or its position when the identifier is missing or
-    /// repeated. Many apps only provide a changing status description, so that
-    /// never becomes part of the identity.
     private static func uniqueID(_ identifier: String, among items: [Item]) -> String {
         identifier.isEmpty || items.contains(where: { $0.itemID == identifier }) ? "#\(items.count)" : identifier
     }
@@ -95,14 +88,12 @@ enum Inventory {
         return names
     }
 
-    /// All live groups, merged across displays.
     static func read(includeOwn: Bool = false) throws -> [String: LiveGroup] {
         try bars(includeOwn: includeOwn).reduce(into: [:]) { result, bar in
             result.merge(bar.groups) { first, _ in first }
         }
     }
 
-    /// The AppKit status items an app still owns, read from the app itself.
     static func nativeExtras(of app: NSRunningApplication) -> LiveGroup? {
         guard let id = app.bundleIdentifier, !id.hasPrefix("com.apple."), app.processIdentifier != getpid(),
               app.activationPolicy != .prohibited else { return nil }
@@ -120,8 +111,7 @@ enum Inventory {
         return group.items.isEmpty ? nil : group
     }
 
-    /// The menu bar inventory plus status items another organizer has concealed.
-    static func settingsInventory() throws -> [String: LiveGroup] {
+    static func inventoryIncludingConcealed() throws -> [String: LiveGroup] {
         var result = try read(includeOwn: true)
         for app in NSWorkspace.shared.runningApplications {
             guard let id = app.bundleIdentifier, result[id] == nil, let extra = nativeExtras(of: app) else { continue }
@@ -149,14 +139,11 @@ enum Inventory {
         return item
     }
 
-    /// Clicks a newly inserted item once the menu bar has finished laying it out.
-    /// Returns false when the item never settled under the pointer.
     @MainActor static func clickWhenPlaced(_ item: Item) async throws -> Bool {
         let pid = AX.pid(item.element)
         try await Task.sleep(for: .milliseconds(450))
         var previous = CGRect.zero
-        // The host publishes an AX button before layout ends. Click only after
-        // two identical frames and an independent hit test.
+        // The host publishes an AX button before layout ends.
         for _ in 0..<16 {
             try await Task.sleep(for: .milliseconds(90))
             let rect = AX.frame(item.element)
@@ -178,8 +165,6 @@ enum Inventory {
         return false
     }
 
-    /// Captures the item's current appearance. Returns a glyph without a
-    /// snapshot when screen capture is unavailable or the item is obscured.
     @MainActor static func snapshot(_ item: Item, afterPlacement: Bool = false) async -> Glyph {
         let fallback = Glyph(itemID: item.itemID, label: item.label, snapshot: nil, width: 0)
         guard Permissions.screenCapture else { return fallback }
@@ -188,8 +173,7 @@ enum Inventory {
         if afterPlacement { try? await Task.sleep(for: .milliseconds(550)) }
         let rect = AX.frame(item.element)
         guard (4...420).contains(rect.width), (4...60).contains(rect.height) else { return fallback }
-        // Overflowed items share coordinates with other controls. Never save an
-        // unrelated app's icon as this item's preview.
+        // Overflowed items share coordinates with other controls.
         let pid = AX.pid(item.element)
         func isVisible() -> Bool {
             guard AX.isButton(of: pid, centeredIn: rect),
@@ -203,7 +187,6 @@ enum Inventory {
     }
 }
 
-/// Synthetic mouse events in Quartz coordinates.
 enum Mouse {
     static func post(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags? = nil) {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else { return }

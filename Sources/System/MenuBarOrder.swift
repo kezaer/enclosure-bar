@@ -1,6 +1,5 @@
 import AppKit
 
-/// A status item's identity and position, captured together on one AX pass.
 /// Reading our own remote status view synchronously on the main thread can
 /// deadlock, so callers that include the app's own item (`includeOwn`) build
 /// slots off the main actor.
@@ -10,7 +9,6 @@ struct BarSlot {
     let rect: CGRect
 }
 
-/// Reorders menu bar items by synthesizing Command-drags.
 enum MenuBarOrder {
     static func slots(in live: [String: LiveGroup]) -> [BarSlot] {
         live.flatMap { owner, group -> [BarSlot] in
@@ -28,8 +26,7 @@ enum MenuBarOrder {
         }.sorted { $0.rect.midX < $1.rect.midX }
     }
 
-    /// Slots per display, each sorted left to right.
-    private static func layouts() throws -> [[BarSlot]] {
+    private static func slotsPerDisplay() throws -> [[BarSlot]] {
         try Inventory.bars(includeOwn: true).map { bar in
             slots(in: bar.groups).filter { bar.frame.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }
         }
@@ -50,7 +47,6 @@ enum MenuBarOrder {
         let end = CGPoint(x: after ? anchor.rect.maxX - inset : anchor.rect.minX + inset, y: start.y)
         let pointer = CGEvent(source: nil)
         // Quartz keeps the flags of synthetic events until real input arrives.
-        // Put the cursor back and release the synthetic Command key.
         defer { Mouse.post(.mouseMoved, at: pointer?.location ?? end, flags: pointer?.flags ?? []) }
         Mouse.post(.mouseMoved, at: start, flags: .maskCommand)
         Thread.sleep(forTimeInterval: 0.035)
@@ -67,8 +63,6 @@ enum MenuBarOrder {
         return true
     }
 
-    /// Moves each item in `moved` between its neighbors in `shown`, then
-    /// returns the resulting left-to-right order of the primary bar.
     static func apply(shown: [String], moved: Set<String>, appearing: Set<String>, names: [String: String]) throws -> [String] {
         let pending = moved.intersection(shown)
         Diagnostics.log("Reorder \(pending.sorted()) within \(shown)")
@@ -79,10 +73,9 @@ enum MenuBarOrder {
             var confirmed = false
             var dragCount = 0
             // A restored item publishes its AX view before its final position.
-            // Resolve both neighbors on one display again after each change.
             for attempt in 0..<18 where !confirmed {
                 if attempt > 0 { Thread.sleep(forTimeInterval: 0.09) }
-                for layout in try layouts() {
+                for layout in try slotsPerDisplay() {
                     guard let source = layout.first(where: { $0.id == id }), isReachable(source) else { continue }
                     let leftSlot = left.flatMap { key in layout.first { $0.id == key } }
                     let rightSlot = right.flatMap { key in layout.first { $0.id == key } }
@@ -91,7 +84,6 @@ enum MenuBarOrder {
                     let tooFarRight = rightSlot.map { source.rect.midX >= $0.rect.midX } ?? false
                     if !tooFarLeft && !tooFarRight { confirmed = true; break }
                     guard dragCount < 2, dragCount == 0 || attempt >= 9 else { continue }
-                    // Either neighbor can anchor the insertion; try the nearer side first.
                     let anchors = tooFarLeft ? [(leftSlot, true), (rightSlot, false)] : [(rightSlot, false), (leftSlot, true)]
                     if anchors.contains(where: { anchor, after in anchor.map { drag(source, beside: $0, after: after) } ?? false }) {
                         dragCount += 1
@@ -100,18 +92,16 @@ enum MenuBarOrder {
                 }
             }
             guard confirmed else {
-                let seen = (try? layouts().map { $0.map { "\($0.id)@\(Int($0.rect.midX))" } }) ?? []
+                let seen = (try? slotsPerDisplay().map { $0.map { "\($0.id)@\(Int($0.rect.midX))" } }) ?? []
                 Diagnostics.log("  \(id) not placed between \(left ?? "start") and \(right ?? "end") after \(dragCount) drag(s); bars: \(seen)")
                 throw BarError("macOS couldn’t place \(names[id] ?? id) there. The rows now show its current position.")
             }
             placed.insert(id)
         }
-        // A restored item keeps the position macOS assigns it. Wait for newly
-        // enabled switches to publish that slot before reporting the order.
-        var order = try layouts().first?.map(\.id) ?? []
+        var order = try slotsPerDisplay().first?.map(\.id) ?? []
         for _ in 0..<12 where !appearing.isSubset(of: order) {
             Thread.sleep(forTimeInterval: 0.1)
-            order = try layouts().first?.map(\.id) ?? []
+            order = try slotsPerDisplay().first?.map(\.id) ?? []
         }
         Diagnostics.log("  menu bar order now \(order)")
         return order

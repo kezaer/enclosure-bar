@@ -9,8 +9,6 @@ void EBActivateApp(void) {
 #pragma clang diagnostic pop
 }
 
-// Resolve the macOS 27 menu bar service at runtime. Other visibility controls
-// remain available if a future macOS version changes its interface.
 @protocol EBConfiguration
 - (instancetype)initWithAllowedSystemItems:(NSArray *)items allowedBundleIdentifiers:(NSArray *)apps;
 @end

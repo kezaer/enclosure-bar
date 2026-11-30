@@ -1,7 +1,5 @@
 import Sparkle
 
-/// Self-update through Sparkle. The feed (appcast.xml) is attached to the latest
-/// GitHub release; updates must be signed with the key in SUPublicEDKey.
 @MainActor
 final class Updater {
     private let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)

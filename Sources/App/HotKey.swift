@@ -1,14 +1,12 @@
 import Carbon
 
-/// A system-wide keyboard shortcut registered through Carbon.
 @MainActor
 final class HotKey {
-    private static let signature: OSType = 0x454E_434C // "ENCL"
+    private static let signature = "ENCL".utf8.reduce(OSType(0)) { $0 << 8 | OSType($1) }
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private let action: () -> Void
 
-    /// Returns nil if the shortcut is already taken.
     init?(keyCode: Int, modifiers: Int, action: @escaping () -> Void) {
         self.action = action
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -31,7 +29,6 @@ final class HotKey {
         }
     }
 
-    /// ⌥Space
     static func optionSpace(_ action: @escaping () -> Void) -> HotKey? {
         HotKey(keyCode: kVK_Space, modifiers: optionKey, action: action)
     }

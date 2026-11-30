@@ -1,18 +1,13 @@
 import AppKit
 
-/// A plain-text report for troubleshooting on another Mac: the system, the
-/// permissions, the displays and everything Enclosure Bar reads from the menu
-/// bar, plus a short log of recent menu bar work.
 enum Diagnostics {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var entries: [String] = []
 
     static let logLimit = 300
 
-    /// The log, oldest first.
     static var recent: [String] { lock.withLock { entries } }
 
-    /// Keeps the last `logLimit` lines in memory; nothing is written to disk.
     static func log(_ message: @autoclosure () -> String) {
         let line = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second().secondFraction(.fractional(3))) + "  " + message()
         lock.withLock {
@@ -21,8 +16,6 @@ enum Diagnostics {
         }
     }
 
-    /// Reads the menu bar, including this app's own item, so it runs off the
-    /// main actor (see BarSlot).
     nonisolated static func report(hidden: [String], runtimeHidden: [String]) async -> String {
         var lines: [String] = []
         func add(_ line: String = "") { lines.append(line) }
@@ -50,7 +43,7 @@ enum Diagnostics {
         add()
         add("Order Settings shows (left to right):")
         do {
-            let live = try Inventory.settingsInventory()
+            let live = try Inventory.inventoryIncludingConcealed()
             let slots = MenuBarOrder.slots(in: live)
             for slot in slots {
                 add("  \(slot.id)  x=\(Int(slot.rect.minX)) w=\(Int(slot.rect.width)) y=\(Int(slot.rect.minY))  reachable \(yes(AX.isButton(of: AX.pid(slot.item.element), centeredIn: slot.rect)))")
@@ -69,8 +62,6 @@ enum Diagnostics {
         return lines.joined(separator: "\n")
     }
 
-    /// Every window MenuBarAgent hosts, including ones Enclosure Bar skips
-    /// (overflow, other displays), with each item's owner and frame.
     private static func menuBarWindows() -> [String] {
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first else {
             return ["  MenuBarAgent is not running"]
@@ -85,7 +76,6 @@ enum Diagnostics {
                 let pid = AX.pid(element)
                 let owner = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "pid \(pid)"
                 let itemFrame = AX.frame(element)
-                // An empty frame would hit-test the screen corner instead.
                 let hit = itemFrame.isEmpty ? "-" : AX.hitTest(CGPoint(x: itemFrame.midX, y: itemFrame.midY)).map { NSRunningApplication(processIdentifier: AX.pid($0))?.bundleIdentifier ?? "pid \(AX.pid($0))" } ?? "nothing"
                 lines.append("    \(owner) id=\"\(AX.string(element, "AXIdentifier"))\" role=\(AX.role(element)) \(rect(itemFrame)) inBar \(yes(Inventory.isPlaced(itemFrame, in: frame))) underPointer=\(hit)")
             }

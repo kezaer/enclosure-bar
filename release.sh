@@ -1,7 +1,4 @@
 #!/bin/sh
-# Builds a notarized release and its Sparkle update feed; with --publish, creates
-# the GitHub release.
-#
 #   ./release.sh 1.0.0            # build, sign, notarize, staple, zip, dmg, appcast into dist/1.0.0
 #   ./release.sh 1.0.0 --publish  # same, then tag v1.0.0, upload the dmg, zip and appcast.xml,
 #                                 # and point the Homebrew cask (kezaer/homebrew-tap) at it
@@ -49,13 +46,11 @@ rm "$zip"
 ditto -c -k --keepParent "$bundle" "$zip"
 spctl --assess --type execute --verbose "$bundle"
 
-# Release notes for the update window: this version's CHANGELOG section.
 awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > "$out/EnclosureBar-$version.md"
 Vendor/Sparkle/bin/generate_appcast --account enclosure-bar \
     --download-url-prefix "https://github.com/$repo/releases/download/v$version/" \
     --embed-release-notes "$out"
 
-# Disk image for manual installs: drag the app onto the Applications shortcut.
 # Signed, notarized and stapled itself, so Gatekeeper accepts it offline too.
 ./make-dmg.sh "$bundle" "$dmg"
 identity=$(codesign -dv --verbose=2 "$bundle" 2>&1 | sed -n 's/^Authority=//p' | head -1)

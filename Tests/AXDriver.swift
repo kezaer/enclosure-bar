@@ -12,7 +12,6 @@ func kids(_ e: AXUIElement) -> [AXUIElement] { attr(e, "AXChildren") as? [AXUIEl
 func actions(_ e: AXUIElement) -> [String] { var n: CFArray?; AXUIElementCopyActionNames(e, &n); return n as? [String] ?? [] }
 func label(_ e: AXUIElement) -> String { [str(e, "AXDescription"), str(e, "AXTitle"), str(e, "AXValue")].first { !$0.isEmpty } ?? "" }
 
-// `bar` and `space` work without the app; everything else needs it running.
 let running = NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.kezaer.enclosure-bar").first
 if running == nil && !["bar", "space"].contains(CommandLine.arguments.dropFirst().first ?? "") { print("not running"); exit(1) }
 let app = running ?? NSRunningApplication.current
@@ -36,13 +35,13 @@ case "tree":
         let acts = actions(e).map { $0.components(separatedBy: "\n")[0].replacingOccurrences(of: "Name:", with: "") }
         print(String(repeating: "  ", count: d) + "\(str(e, "AXRole")) id=\(str(e, "AXIdentifier")) label=\(label(e).prefix(40)) \(acts.isEmpty ? "" : "actions=\(acts)")")
     }
-case "row":  // tile ids in AX order, with || between the two rows
+case "row":
     let parts = elements().compactMap { e -> String? in
         if str(e, "AXRole") == "AXStaticText" && label(e) == "Enclosure Bar" { return "||" }
         return str(e, "AXRole") == "AXButton" && !str(e, "AXIdentifier").isEmpty ? str(e, "AXIdentifier") : nil
     }
     print(parts.joined(separator: " "))
-case "act":  // act <id-or-label> [action name]
+case "act":
     guard let e = find(args[1]) else { print("not found: \(args[1])"); exit(1) }
     let wanted = args.count > 2 ? args[2] : "AXPress"
     guard let name = actions(e).first(where: { $0 == wanted || $0.contains("Name:\(wanted)") }) else { print("no action \(wanted) in \(actions(e))"); exit(1) }
@@ -50,13 +49,13 @@ case "act":  // act <id-or-label> [action name]
 case "value":
     guard let e = find(args[1]) else { print("not found"); exit(1) }
     print(attr(e, "AXValue") ?? "nil")
-case "toSpace":  // toSpace <space id>: move all of the app's normal windows there
+case "toSpace":
     let cid = SLSMainConnectionID()
     let infos = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as! [[String: Any]]
     let ids = infos.filter { ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier && ($0[kCGWindowLayer as String] as? Int) == 0 }.compactMap { $0[kCGWindowNumber as String] as? Int }
     SLSMoveWindowsToManagedSpace(cid, ids as CFArray, UInt64(args[1])!)
     print("moved", ids, "active space", SLSGetActiveSpace(cid))
-case "bar":  // bundle ids of the main display's menu bar items, left to right
+case "bar":
     let main = CGDisplayBounds(CGMainDisplayID())
     guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first else { exit(1) }
     var items = [(CGFloat, String)]()
@@ -73,10 +72,9 @@ case "bar":  // bundle ids of the main display's menu bar items, left to right
             items.append((f.minX, id == "com.apple.MenuBarAgent" ? str(e, "AXIdentifier") : id))
         }
     }
-    // Every item, so apps with several buttons (Kilobat) appear once per button.
     print(items.sorted { $0.0 < $1.0 }.map(\.1).joined(separator: " "))
 case "space":
     print(SLSGetActiveSpace(SLSMainConnectionID()))
 default:
-    print("usage: tree | row | act <id> [action] | value <id> | toSpace <sid> | space")
+    print("usage: tree | row | act <id> [action] | value <id> | toSpace <sid> | space | bar")
 }

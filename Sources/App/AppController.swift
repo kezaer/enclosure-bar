@@ -1,6 +1,5 @@
 import AppKit
 
-/// Wires the status item, pill, settings window and app lifecycle to the engine.
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
     private let enclosure = Enclosure()
@@ -12,19 +11,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         openSettings: { [weak self] in self?.openSettings() })
     private var settings: SettingsWindow?
     private var onboarding: OnboardingWindow?
-    /// Launch skipped applying the saved choices for lack of Accessibility.
     private var savedChoicesPending = false
     private var hotKey: HotKey?
     private var barClicks: MenuBarClickMonitor?
     private let capture = CaptureMonitor()
     private var ruleSuspendedForCapture = false
 
-    /// Running apps changed while the gate was busy; refresh the runtime rule afterwards.
     private var appsChanged = false
     private var runningAppsObservation: NSKeyValueObservation?
-    /// Quit was requested while work was in progress; quit once it drains.
     private var quitRequested = false { didSet { updateStopping() } }
-    /// Restoring the menu bar before terminating.
     private var quitting = false { didSet { updateStopping() } }
 
     private func updateStopping() { enclosure.isStopping = quitRequested || quitting }
@@ -73,8 +68,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Lists the permissions to grant; once Accessibility is allowed, applies
-    /// any saved choices and opens Settings.
     private func showOnboarding() {
         let window = onboarding ?? OnboardingWindow()
         onboarding = window
@@ -85,7 +78,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Applies the saved choices launch had to skip, once Accessibility is allowed.
     private func applySavedChoicesIfPending() {
         guard savedChoicesPending, Permissions.accessibility else { return }
         savedChoicesPending = false
@@ -111,14 +103,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         applyPreferences()
     }
 
-    /// Watches the microphone and camera only while a hiding rule could hide
-    /// macOS's recording indicator.
     private func updateCaptureMonitor() {
         capture.setRunning(preferences.revealsDuringCapture && enclosure.hasRuntimeRule)
         captureChanged(capture.isCapturing)
     }
 
-    /// Only acts on a change, so the gate's idle callback can't loop.
     private func captureChanged(_ capturing: Bool) {
         let suspend = capturing && preferences.revealsDuringCapture
         guard suspend != ruleSuspendedForCapture else { return }
@@ -149,8 +138,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         if alert.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: skipKey) }
     }
 
-    // MARK: Pill
-
     @objc private func statusItemClicked() {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
@@ -176,8 +163,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex)
         }
     }
-
-    // MARK: Settings
 
     @objc private func openSettings() {
         pill.hide()
@@ -221,8 +206,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         return false
     }
 
-    // MARK: Running apps
-
     private func runningAppsChanged(launched: [String]) {
         for id in launched { enclosure.appLaunched(id) }
         if !launched.isEmpty, pill.isVisible {
@@ -252,11 +235,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: Errors
-
     private func present(_ error: Error) {
         Diagnostics.log("Error: \(error.localizedDescription)")
-        // Without Accessibility the fix is granting it, not an error message.
         if OnboardingWindow.isNeeded { showOnboarding(); return }
         let alert = NSAlert()
         alert.messageText = "Enclosure Bar"
@@ -266,11 +246,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
-    // MARK: Quitting
-
     @objc private func quit() { NSApp.terminate(nil) }
 
-    /// Every hidden item is shown again before the app exits.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if quitting { return .terminateLater }
         if enclosure.gate.isBusy || settings != nil {

@@ -1,7 +1,5 @@
 import AppKit
 
-/// The look of Enclosure Bar's own menu bar icon, from smallest to largest.
-/// The raw values are persisted; the case order is the order shown in Settings.
 enum StatusIconStyle: String, CaseIterable, Identifiable {
     case middleDot, dot, ring, bar, verticalDots, dots, pill
 
@@ -30,11 +28,8 @@ enum StatusIconStyle: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Width of the status item: the icon plus a small margin, so small icons
-    /// take less room in the menu bar.
     var itemLength: CGFloat { max(12, size.width + 8) }
 
-    /// A small template image drawn for the menu bar.
     var image: NSImage {
         let image = NSImage(size: size, flipped: false) { rect in
             NSColor.black.set()
@@ -68,7 +63,6 @@ enum StatusIconStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// User preferences that affect the app chrome.
 @MainActor
 @Observable
 final class Preferences {
@@ -78,13 +72,10 @@ final class Preferences {
     private static let iconStyleKey = "StatusIconStyle"
     private static let captureKey = "RevealDuringCapture"
 
-    /// When false, the pill opens only from an empty spot in the menu bar or ⌥Space.
     var showsStatusIcon: Bool {
         didSet { UserDefaults.standard.set(showsStatusIcon, forKey: Self.showIconKey); onChange() }
     }
 
-    /// Lift the hiding rule while a microphone or camera is in use, so macOS can
-    /// show which app is recording.
     var revealsDuringCapture: Bool {
         didSet { UserDefaults.standard.set(revealsDuringCapture, forKey: Self.captureKey); onChange() }
     }

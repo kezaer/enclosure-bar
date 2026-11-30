@@ -1,17 +1,14 @@
 import AppKit
 
-/// A user-facing error. The message is shown as is.
 struct BarError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
 }
 
-/// Thin, failure-tolerant wrappers around the Accessibility C API.
 enum AX {
     static let system = AXUIElementCreateSystemWide()
     static let buttonRoles: Set<String> = ["AXMenuBarItem", "AXButton", "AXMenuButton"]
-    /// Where the user grants Accessibility access on this macOS version.
     static let permissionHint = "Enable Enclosure Bar in System Settings → Privacy & Security → Device Control and Data Access, then try again."
 
     static func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
@@ -60,8 +57,6 @@ enum AX {
         AXUIElementPerformAction(element, "AXPress" as CFString)
     }
 
-    /// True when the button under the center of `rect` belongs to `pid` and
-    /// sits at that position. Overflowed or animating items fail this check.
     static func isButton(of pid: pid_t, centeredIn rect: CGRect, tolerance: CGFloat = 2) -> Bool {
         guard let hit = hitTest(CGPoint(x: rect.midX, y: rect.midY)), AX.pid(hit) == pid,
               buttonRoles.contains(role(hit)) else { return false }
@@ -71,6 +66,5 @@ enum AX {
 }
 
 extension Array {
-    /// The sole element, or nil when the array is empty or ambiguous.
     var only: Element? { count == 1 ? first : nil }
 }
