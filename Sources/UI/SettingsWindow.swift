@@ -20,7 +20,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         model.maxWidth = max(640, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
         model.refreshPermissions()
         model.load(contents)
-        window.center()
+        window.centerOnActiveScreen()
         DockPresence.show(for: self)
         bringForward()
         defer {

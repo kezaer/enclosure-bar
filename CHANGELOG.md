@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.13
+
+- Settings and the welcome window open in the center of the screen instead of off to the side.
+
 ## 1.0.12
 
 - Internal cleanup with no visible changes. Saved choices load exactly as before.

@@ -59,7 +59,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.center()
+        window.centerOnActiveScreen()
         self.window = window
 
         model.onAccessibilityGranted = { [weak self] in
