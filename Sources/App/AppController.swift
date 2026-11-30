@@ -44,7 +44,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.handleDeferredWork()
             self?.updateCaptureMonitor()
         }
-        capture.onChange = { [weak self] capturing in self?.captureChanged(capturing) }
+        capture.onChange = { [weak self] capturing in self?.updateRuleForCapture(capturing: capturing) }
 
         hotKey = HotKey.optionSpace { [weak self] in self?.togglePill() }
         if hotKey == nil { statusItem.button?.toolTip = "Enclosure Bar — ⌥Space is in use by another app" }
@@ -131,10 +131,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func updateCaptureMonitor() {
         capture.setRunning(preferences.revealsDuringCapture && enclosure.hasRuntimeRule)
-        captureChanged(capture.isCapturing)
+        updateRuleForCapture(capturing: capture.isCapturing)
     }
 
-    private func captureChanged(_ capturing: Bool) {
+    private func updateRuleForCapture(capturing: Bool) {
         let suspend = capturing && preferences.revealsDuringCapture
         guard suspend != ruleSuspendedForCapture else { return }
         ruleSuspendedForCapture = suspend
@@ -281,7 +281,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             settings?.finish()
             return .terminateCancel
         }
-        guard enclosure.hasOwnedChanges, enclosure.gate.claimIfIdle() else { return .terminateNow }
+        guard enclosure.hasChangesToRestore, enclosure.gate.claimIfIdle() else { return .terminateNow }
         quitState = .restoring
         pill.hide()
         Task {

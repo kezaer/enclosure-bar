@@ -47,7 +47,10 @@ enum Kilobat {
         }
     }
 
-    @MainActor static func change(_ key: String, on: Bool, capture: Bool = false) async throws -> (item: Item?, glyph: Glyph?) {
+    /// Turns a button on or off and returns the menu bar item that appeared or
+    /// disappeared, found by comparing Kilobat's items before and after; with
+    /// `capturingFirst`, also the vanishing item's image.
+    @MainActor static func setButton(_ key: String, shown on: Bool, capturingFirst capture: Bool = false) async throws -> (item: Item?, glyph: Glyph?) {
         precondition(!(capture && on), "Only a disappearing button can be captured beforehand.")
         let before = try Inventory.read()[owner]?.items ?? []
         var images = [Glyph]()

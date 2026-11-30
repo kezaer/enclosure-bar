@@ -4,14 +4,40 @@ struct Glyph: Codable {
     let itemID: String
     let label: String
     let snapshot: Data?
-    let width: CGFloat
-    var settled: Bool? = nil
+    let pointWidth: CGFloat
+    /// Captured after the item finished moving into place, so the preview can be kept.
+    var isSettled = false
 
-    var needsCapture: Bool { snapshot == nil || settled != true }
+    /// Stored names; keep them, or saved choices are lost.
+    enum CodingKeys: String, CodingKey {
+        case itemID, label, snapshot, pointWidth = "width", isSettled = "settled"
+    }
+
+    var needsCapture: Bool { snapshot == nil || !isSettled }
 
     func withImage(of other: Glyph) -> Glyph {
-        Glyph(itemID: itemID, label: label, snapshot: other.snapshot, width: other.width, settled: other.settled)
+        Glyph(itemID: itemID, label: label, snapshot: other.snapshot, pointWidth: other.pointWidth, isSettled: other.isSettled)
     }
+}
+
+extension Glyph {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        itemID = try values.decode(String.self, forKey: .itemID)
+        label = try values.decode(String.self, forKey: .label)
+        snapshot = try values.decodeIfPresent(Data.self, forKey: .snapshot)
+        pointWidth = try values.decode(CGFloat.self, forKey: .pointWidth)
+        isSettled = try values.decodeIfPresent(Bool.self, forKey: .isSettled) ?? false
+    }
+}
+
+enum HidingMechanism {
+    /// The menu bar allow-list (third-party apps).
+    case allowList
+    /// The item's switch in System Settings → Menu Bar (macOS's own items).
+    case systemSwitch
+    /// Kilobat's own preferences.
+    case kilobat
 }
 
 struct Group: Codable {
@@ -19,7 +45,12 @@ struct Group: Codable {
     let name: String
     let settingsNames: [String]
     var glyphs: [Glyph]
-    var usesRuntimeVisibility: Bool? = nil
+    var hidesWithAllowList = false
+
+    /// Stored names; keep them, or saved choices are lost.
+    enum CodingKeys: String, CodingKey {
+        case id, name, settingsNames, glyphs, hidesWithAllowList = "usesRuntimeVisibility"
+    }
 
     var displayName: String {
         switch id {
@@ -31,9 +62,19 @@ struct Group: Codable {
 
     var ownerID: String { Kilobat.key(for: self) == nil ? id : Kilobat.owner }
     var isKilobat: Bool { Kilobat.key(for: self) != nil }
-    var isRuntime: Bool { usesRuntimeVisibility == true }
     var isSystemExtra: Bool { id.hasPrefix("com.apple.menuextra.") }
-    var usesSwitch: Bool { !isRuntime && !isKilobat }
+    var hiding: HidingMechanism { isKilobat ? .kilobat : hidesWithAllowList ? .allowList : .systemSwitch }
+}
+
+extension Group {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        settingsNames = try values.decode([String].self, forKey: .settingsNames)
+        glyphs = try values.decode([Glyph].self, forKey: .glyphs)
+        hidesWithAllowList = try values.decodeIfPresent(Bool.self, forKey: .hidesWithAllowList) ?? false
+    }
 }
 
 struct Item {
@@ -55,7 +96,13 @@ struct LiveGroup {
 
 struct SavedState: Codable {
     var groups = [Group]()
-    var owned = Set<String>()
+    /// Groups whose hiding must be undone on quit: recorded before each change.
+    var restoreOnQuit = Set<String>()
+
+    /// Stored names; keep them, or saved choices are lost.
+    enum CodingKeys: String, CodingKey {
+        case groups, restoreOnQuit = "owned"
+    }
 
     func group(_ id: String) -> Group? { groups.first { $0.id == id } }
     func index(of id: String) -> Int? { groups.firstIndex { $0.id == id } }

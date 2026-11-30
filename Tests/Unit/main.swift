@@ -9,7 +9,7 @@ func expect(_ condition: @autoclosure () -> Bool, _ message: String, line: Int =
 
 @MainActor
 func item(_ id: String, group: String? = nil, lockReason: String? = nil) -> SettingsItem {
-    SettingsItem(id: id, group: group ?? id, name: id, icon: NSImage(), lockReason: lockReason)
+    SettingsItem(id: id, groupID: group ?? id, name: id, icon: NSImage(), lockReason: lockReason)
 }
 
 @MainActor
@@ -37,7 +37,7 @@ func settingsTests() async {
     m.toggle("a")
     let hide = await nextChoice(m)
     expect(m.hidden == ["b", "a"], "toggle appends to hidden: \(m.hidden)")
-    expect(hide?.hidden == ["b", "a"] && hide?.moved.isEmpty == true, "hide choice: \(String(describing: hide))")
+    expect(hide?.hiddenGroups == ["b", "a"] && hide?.moved.isEmpty == true, "hide choice: \(String(describing: hide))")
 
     m.toggle("b")
     _ = await nextChoice(m)
@@ -69,7 +69,7 @@ func settingsTests() async {
     multi.toggle("k|2")
     let group = await nextChoice(multi)
     expect(multi.hidden == ["k|1", "k|2"] && multi.shown == ["z"], "group moves together: \(multi.hidden)")
-    expect(group?.hidden == ["k", "k"], "choice lists the group per item")
+    expect(group?.hiddenGroups == ["k"], "choice lists each group once")
 
     let order = model([item("a"), item("b"), item("c")])
     order.nudge("c", by: -1)
@@ -89,13 +89,18 @@ func settingsTests() async {
     expect(drag.shown == ["a", "c", "b"], "drop reorders: \(drag.shown)")
 }
 
+let captureSize = NSSize(width: 40, height: 32)
+let glyphRect = NSRect(x: 10, y: 8, width: 20, height: 16)
+let capturePointWidth: CGFloat = 20
+
 func capture(background: NSColor, glyph: NSColor) -> Data {
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4,
-                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(captureSize.width), pixelsHigh: Int(captureSize.height),
+                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    background.setFill(); NSRect(x: 0, y: 0, width: 40, height: 32).fill()
-    glyph.setFill(); NSRect(x: 10, y: 8, width: 20, height: 16).fill()
+    background.setFill(); NSRect(origin: .zero, size: captureSize).fill()
+    glyph.setFill(); glyphRect.fill()
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
@@ -104,12 +109,13 @@ func capture(background: NSColor, glyph: NSColor) -> Data {
 func iconTests() {
     let group = Group(id: "test", name: "Test", settingsNames: [], glyphs: [])
     let white = IconRenderer.icon(for: group, glyph: Glyph(itemID: "a", label: "a",
-        snapshot: capture(background: .black, glyph: .white), width: 20, settled: true))
+        snapshot: capture(background: .black, glyph: .white), pointWidth: capturePointWidth, isSettled: true))
+    let scale = captureSize.width / capturePointWidth
     expect(white.isTemplate, "monochrome icon becomes a template")
-    expect(white.size == NSSize(width: 10, height: 8), "background trimmed away: \(white.size)")
+    expect(white.size == NSSize(width: glyphRect.width / scale, height: glyphRect.height / scale), "background trimmed away: \(white.size)")
 
     let red = IconRenderer.icon(for: group, glyph: Glyph(itemID: "b", label: "b",
-        snapshot: capture(background: .black, glyph: .red), width: 20, settled: true))
+        snapshot: capture(background: .black, glyph: .red), pointWidth: capturePointWidth, isSettled: true))
     expect(!red.isTemplate, "colored icon keeps its colors")
 }
 
@@ -152,7 +158,38 @@ func permissionsTests() {
     expect(grants == 1 && permissions.accessibility, "granting is noticed exactly once: \(grants)")
 }
 
+// MARK: Saved state
+
+/// Saved choices written by 1.0.0–1.0.11 must keep decoding: a failure loses them.
+func savedStateTests() {
+    let legacy: [String: Any] = [
+        "groups": [
+            ["id": "ru.keepcoder.Telegram", "name": "Telegram", "settingsNames": ["Telegram"], "usesRuntimeVisibility": true,
+             "glyphs": [["itemID": "#0", "label": "Telegram", "snapshot": Data([1, 2]), "width": 22.0, "settled": true]]],
+            ["id": "com.apple.menuextra.wifi", "name": "Wi-Fi", "settingsNames": [],
+             "glyphs": [["itemID": "wifi", "label": "Wi-Fi", "width": 0.0]]],
+        ],
+        "owned": ["com.apple.menuextra.wifi"],
+    ]
+    let data = try! PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0)
+    guard let state = try? PropertyListDecoder().decode(SavedState.self, from: data) else {
+        expect(false, "1.0.x saved state decodes"); return
+    }
+    let telegram = state.group("ru.keepcoder.Telegram"), wifi = state.group("com.apple.menuextra.wifi")
+    expect(telegram?.hiding == .allowList && telegram?.glyphs.first?.isSettled == true && telegram?.glyphs.first?.pointWidth == 22,
+           "allow-list group and settled glyph survive")
+    expect(wifi?.hiding == .systemSwitch && wifi?.glyphs.first?.isSettled == false && wifi?.glyphs.first?.needsCapture == true,
+           "missing optional fields default")
+    expect(state.restoreOnQuit == ["com.apple.menuextra.wifi"], "changes to restore survive")
+
+    let again = try? PropertyListDecoder().decode(SavedState.self, from: PropertyListEncoder().encode(state))
+    expect(again?.group("ru.keepcoder.Telegram")?.hiding == .allowList && again?.restoreOnQuit == state.restoreOnQuit, "round trip")
+    let stored = (try? PropertyListSerialization.propertyList(from: PropertyListEncoder().encode(state), format: nil)) as? [String: Any]
+    expect(stored?["owned"] != nil && stored?["restoreOnQuit"] == nil, "stored key names unchanged")
+}
+
 await settingsTests()
+savedStateTests()
 permissionsTests()
 diagnosticsLogTests()
 inventoryTests()

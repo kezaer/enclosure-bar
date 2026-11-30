@@ -4,7 +4,9 @@ enum Permissions {
     static var accessibility: Bool { AXIsProcessTrusted() }
     static var screenCapture: Bool { CGPreflightScreenCaptureAccess() }
 
-    static func requestAccessibility(prompt: Bool) {
+    /// Opens the Accessibility list in System Settings. `showingPrompt` also
+    /// shows macOS's prompt, which adds Enclosure Bar to that list.
+    static func openAccessibilitySettings(showingPrompt prompt: Bool) {
         if prompt {
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             if AXIsProcessTrustedWithOptions(options) { return }

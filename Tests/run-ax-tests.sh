@@ -47,9 +47,11 @@ idle() { wait_for '! "$T" tree 2>/dev/null | grep -q "Updating the menu bar"' 20
 shown() { "$T" row | sed 's/ || .*//'; }
 hidden() { "$T" row | sed 's/.* || //'; }
 movable() { "$T" tree | grep 'actions=.*Move Left' | sed 's/.*id=\([^ ]*\) .*/\1/'; }
+single_button() { ! echo "$1" | grep -q -e '|' -e '/'; }
+reopen_app() { open -a "$APP"; open -a "$APP"; }
 app_of() { local id=${1%%/*}; echo "${id%%|*}"; }
 open_settings() {
-    open -a "$APP"; open -a "$APP"
+    reopen_app
     wait_for settings_open 30 && "$T" toSpace "$SPACE" >/dev/null
 }
 
@@ -83,7 +85,7 @@ if "$T" tree | grep -q "Show real icons"; then skip "real icons (Screen Recordin
 pick_reorder_item() {
     local row prev=; row=$(shown | tr ' ' '\n')
     for id in $row; do
-        if movable | grep -qx "$id" && ! echo "$id$prev" | grep -q -e '|' -e '/' && [ -n "$prev" ] && [ "$prev" != "$BUNDLE" ]; then
+        if movable | grep -qx "$id" && single_button "$id" && single_button "$prev" && [ -n "$prev" ] && [ "$prev" != "$BUNDLE" ]; then
             echo "$id"; return
         fi
         prev=$id
@@ -107,7 +109,7 @@ else
     skip "reorder (no movable item with a left neighbor)"
 fi
 
-TOGGLE=${TOGGLE_ITEM:-$(movable | grep -v -e '|' -e '/' -e '^com.apple.' -e "^$BUNDLE$" | grep -x -f <(shown | tr ' ' '\n') | head -1)}
+TOGGLE=${TOGGLE_ITEM:-$(movable | while read -r id; do single_button "$id" && echo "$id"; done | grep -v -e '^com.apple.' -e "^$BUNDLE$" | grep -x -f <(shown | tr ' ' '\n') | head -1)}
 if [ -n "$TOGGLE" ]; then
     "$T" act "$TOGGLE" >/dev/null; hidden_item=$TOGGLE; idle
     check "press hides $TOGGLE in settings" 'hidden | grep -qw "$TOGGLE"'
@@ -178,7 +180,7 @@ if [ "${DISPLAYS:-}" = 1 ]; then
     "$T" act Done >/dev/null; wait_for '! settings_open' 4
     sleep 2   # a new display takes a moment to accept clicks
     focus_second
-    open -a "$APP"; open -a "$APP"; wait_for settings_open 30
+    reopen_app; wait_for settings_open 30
     check "second display: Settings opens on it" 'wait_for "on_second \$(settings_x)" 4'
     if [ -n "$ITEM" ] && [ -n "${LEFT:-}" ]; then
         "$T" act "$ITEM" "Move Left" >/dev/null; idle

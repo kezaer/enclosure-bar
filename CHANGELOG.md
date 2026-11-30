@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.12
+
+- Internal cleanup with no visible changes. Saved choices load exactly as before.
+
 ## 1.0.11
 
 - While Settings or the welcome window is open, Enclosure Bar appears in the Dock and in ⌘Tab, with its own menu, so a window behind other apps is easy to bring back. It leaves the Dock when they close.

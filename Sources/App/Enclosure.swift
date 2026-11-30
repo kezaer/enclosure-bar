@@ -18,7 +18,7 @@ final class Enclosure {
     var onError: (Error) -> Void = { _ in }
 
     var groups: [Group] { store.state.groups }
-    var hasOwnedChanges: Bool { !store.state.owned.isEmpty }
+    var hasChangesToRestore: Bool { !store.state.restoreOnQuit.isEmpty }
     var hasRuntimeRule: Bool { !runtime.excluded.isEmpty }
 
     func perform(_ work: @escaping @MainActor () async throws -> Void) {
@@ -38,25 +38,25 @@ final class Enclosure {
     func hide(_ group: Group, in index: SettingIndex, capture: Bool = false) async throws {
         if let key = Kilobat.key(for: group) {
             guard Kilobat.isOn(key) else {
-                if store.state.owned.contains(group.id) { return }
+                if store.state.restoreOnQuit.contains(group.id) { return }
                 throw BarError("\(group.displayName) is already off in Kilobat.")
             }
-            store.state.owned.insert(group.id)
-            let (_, image) = try await Kilobat.change(key, on: false, capture: capture)
+            store.state.restoreOnQuit.insert(group.id)
+            let (_, image) = try await Kilobat.setButton(key, shown: false, capturingFirst: capture)
             if let image, let i = store.state.index(of: group.id) {
                 store.state.groups[i].glyphs = [Glyph(itemID: key, label: image.label, snapshot: image.snapshot,
-                                                      width: image.width, settled: image.settled)]
+                                                      pointWidth: image.pointWidth, isSettled: image.isSettled)]
             }
-        } else if group.isRuntime {
-            store.state.owned.insert(group.id)
+        } else if group.hiding == .allowList {
+            store.state.restoreOnQuit.insert(group.id)
             try await runtime.setExcluded(runtime.excluded.union([group.id]))
         } else {
             let box = try control(for: group, in: index)
-            if !store.state.owned.contains(group.id) {
+            if !store.state.restoreOnQuit.contains(group.id) {
                 guard try MenuSettings.isOn(box) else {
                     throw BarError("\(group.displayName) is already turned off in System Settings.")
                 }
-                store.state.owned.insert(group.id)
+                store.state.restoreOnQuit.insert(group.id)
             }
             try await MenuSettings.set(box, on: false)
         }
@@ -65,11 +65,11 @@ final class Enclosure {
     func restore(_ group: Group, in index: SettingIndex, waitForPlacement: Bool = false) async throws {
         if let key = Kilobat.key(for: group) {
             if waitForPlacement && !Kilobat.isOn(key) {
-                _ = try await Kilobat.change(key, on: true)
+                _ = try await Kilobat.setButton(key, shown: true)
             } else {
                 try Kilobat.set(key, on: true)
             }
-        } else if group.isRuntime {
+        } else if group.hiding == .allowList {
             try await runtime.setExcluded(runtime.excluded.subtracting([group.id]))
         } else {
             try await MenuSettings.set(try control(for: group, in: index), on: true)
@@ -78,20 +78,24 @@ final class Enclosure {
 
     func applySaved() async throws {
         let index = try await switchesIfNeeded(for: store.state.groups)
-        if let legacy = store.state.group(Kilobat.owner) {
-            if store.state.owned.contains(legacy.id) { try await restore(legacy, in: index) }
-            for var row in Kilobat.rows(legacy) {
-                guard let key = Kilobat.key(for: row), Kilobat.isOn(key), store.state.group(row.id) == nil else { continue }
-                row.glyphs = [Glyph(itemID: key, label: row.name, snapshot: nil, width: 0)]
-                store.state.groups.append(row)
-            }
-            store.state.groups.removeAll { $0.id == legacy.id }
-            store.state.owned.remove(legacy.id)
-        }
+        try await splitWholeKilobatGroup(in: index)
         try await migrateToRuntime(in: index)
-        for group in store.state.groups where !group.isRuntime || RuntimeVisibility.isAvailable {
+        for group in store.state.groups where group.hiding != .allowList || RuntimeVisibility.isAvailable {
             try await hide(group, in: index)
         }
+    }
+
+    /// Early versions hid Kilobat as one group; it is now one row per button.
+    private func splitWholeKilobatGroup(in index: SettingIndex) async throws {
+        guard let whole = store.state.group(Kilobat.owner) else { return }
+        if store.state.restoreOnQuit.contains(whole.id) { try await restore(whole, in: index) }
+        for var row in Kilobat.rows(whole) {
+            guard let key = Kilobat.key(for: row), Kilobat.isOn(key), store.state.group(row.id) == nil else { continue }
+            row.glyphs = [Glyph(itemID: key, label: row.name, snapshot: nil, pointWidth: 0)]
+            store.state.groups.append(row)
+        }
+        store.state.groups.removeAll { $0.id == whole.id }
+        store.state.restoreOnQuit.remove(whole.id)
     }
 
     private static func prefersRuntime(_ group: Group) -> Bool {
@@ -99,30 +103,30 @@ final class Enclosure {
     }
 
     private func migrateToRuntime(in index: SettingIndex) async throws {
-        for group in store.state.groups where !group.isRuntime && Self.prefersRuntime(group) {
+        for group in store.state.groups where group.hiding != .allowList && Self.prefersRuntime(group) {
             guard let i = store.state.index(of: group.id) else { continue }
-            if store.state.owned.contains(group.id) {
+            if store.state.restoreOnQuit.contains(group.id) {
                 guard let box = index.control(for: group), (try? await MenuSettings.set(box, on: true)) != nil else { continue }
-                store.state.owned.remove(group.id)
+                store.state.restoreOnQuit.remove(group.id)
             }
-            store.state.groups[i].usesRuntimeVisibility = true
+            store.state.groups[i].hidesWithAllowList = true
         }
     }
 
     func restoreAll() async throws {
         revealWatch?.cancel()
-        let owned = store.state.groups.filter { store.state.owned.contains($0.id) }
+        let owned = store.state.groups.filter { store.state.restoreOnQuit.contains($0.id) }
         let index = try await switchesIfNeeded(for: owned)
         for group in owned {
             try await restore(group, in: index)
-            store.state.owned.remove(group.id)
+            store.state.restoreOnQuit.remove(group.id)
         }
     }
 
     func setCaptureActive(_ active: Bool) async throws { try await runtime.setSuspended(active) }
 
     private func switchesIfNeeded(for groups: [Group]) async throws -> SettingIndex {
-        groups.contains(where: \.usesSwitch) ? try await MenuSettings.load() : .unread
+        groups.contains { $0.hiding == .systemSwitch } ? try await MenuSettings.load() : .unread
     }
 
     func refreshRuntimeRule() async throws { try await runtime.refresh() }
@@ -167,7 +171,7 @@ final class Enclosure {
 
     private func captureByRevealing(_ group: Group, in index: SettingIndex) async throws {
         let isAvailable = group.isSystemExtra || !NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty
-        guard store.state.owned.contains(group.id), revealed?.id != group.id, !isStopping,
+        guard store.state.restoreOnQuit.contains(group.id), revealed?.id != group.id, !isStopping,
               needsPreview(group.id), isAvailable, attemptedPreviews.insert(group.id).inserted else { return }
         defer { onGlyphsChanged() }
         do {
@@ -231,24 +235,25 @@ final class Enclosure {
         var entries: [(item: SettingsItem, x: CGFloat)] = []
         let rows = all.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
         for row in rows {
-            guard let availability = availability(of: row, selected: selected.contains(row.id), in: index) else { continue }
-            let lockReason: String? = switch availability {
-            case .available: nil
-            case .locked(let reason): reason
+            let lockReason: String?
+            switch availability(of: row, selected: selected.contains(row.id), in: index) {
+            case .unlisted: continue
+            case .available: lockReason = nil
+            case .locked(let reason): lockReason = reason
             }
             let placements = slots.filter { $0.id == row.id || $0.id.hasPrefix(row.id + "|") }
             if !placements.isEmpty && !selected.contains(row.id) {
                 for slot in placements {
                     let glyph = row.id == Bundle.main.bundleIdentifier ? nil : await Inventory.snapshot(slot.item)
                     let name = placements.count > 1 ? row.displayName + " · " + slot.item.label : row.displayName
-                    entries.append((SettingsItem(id: slot.id, group: row.id, name: name,
+                    entries.append((SettingsItem(id: slot.id, groupID: row.id, name: name,
                                                  icon: IconRenderer.icon(for: row, glyph: glyph), lockReason: lockReason), slot.rect.midX))
                 }
             } else {
                 let glyphs: [Glyph?] = row.glyphs.isEmpty ? [nil] : row.glyphs
                 for glyph in glyphs {
                     let id = glyphs.count > 1 ? row.id + "|" + (glyph?.itemID ?? "") : row.id
-                    entries.append((SettingsItem(id: id, group: row.id, name: row.displayName,
+                    entries.append((SettingsItem(id: id, groupID: row.id, name: row.displayName,
                                                  icon: IconRenderer.icon(for: row, glyph: glyph), lockReason: lockReason), .greatestFiniteMagnitude))
                 }
             }
@@ -283,18 +288,20 @@ final class Enclosure {
     private enum Availability {
         case available
         case locked(String)
+        /// Turned off at its source (a System Settings switch or Kilobat), so not in the menu bar at all.
+        case unlisted
     }
 
-    private func availability(of row: Group, selected: Bool, in index: SettingIndex) -> Availability? {
+    private func availability(of row: Group, selected: Bool, in index: SettingIndex) -> Availability {
         if row.id == Bundle.main.bundleIdentifier { return .locked("The Enclosure Bar button stays in the menu bar") }
         guard !selected else { return .available }
         if let key = Kilobat.key(for: row) {
             let app = Group(id: Kilobat.owner, name: "Kilobat", settingsNames: row.settingsNames, glyphs: [])
             let allowed = index.control(for: app).flatMap { try? MenuSettings.isOn($0) } ?? true
-            return Kilobat.isOn(key) && allowed ? .available : nil
+            return Kilobat.isOn(key) && allowed ? .available : .unlisted
         }
         if let control = index.control(for: row) {
-            return (try? MenuSettings.isOn(control)) == false ? nil : .available
+            return (try? MenuSettings.isOn(control)) == false ? .unlisted : .available
         }
         if row.id.hasPrefix("com.apple.") || !RuntimeVisibility.isAvailable {
             return .locked("This item stays in the menu bar")
@@ -303,13 +310,13 @@ final class Enclosure {
     }
 
     func apply(_ choice: SettingsChoice, to contents: SettingsContents) async throws -> [String] {
-        let wanted = Set(choice.hidden)
+        let wanted = Set(choice.hiddenGroups)
         let selected = Set(store.state.groups.map(\.id))
         if wanted != selected {
             let index = try await freshIndex(for: wanted.symmetricDifference(selected), in: contents)
             for group in store.state.groups where !wanted.contains(group.id) {
-                if store.state.owned.contains(group.id) { try await restore(group, in: index, waitForPlacement: true) }
-                store.state.owned.remove(group.id)
+                if store.state.restoreOnQuit.contains(group.id) { try await restore(group, in: index, waitForPlacement: true) }
+                store.state.restoreOnQuit.remove(group.id)
                 attemptedPreviews.remove(group.id)
                 store.state.groups.removeAll { $0.id == group.id }
             }
@@ -318,14 +325,14 @@ final class Enclosure {
             }
         }
 
-        let rank = choice.hidden.enumerated().reduce(into: [String: Int]()) { ranks, entry in
+        let rank = choice.hiddenGroups.enumerated().reduce(into: [String: Int]()) { ranks, entry in
             if ranks[entry.element] == nil { ranks[entry.element] = entry.offset }
         }
         let ordered = store.state.groups.sorted { rank[$0.id, default: .max] < rank[$1.id, default: .max] }
         if store.state.groups.map(\.id) != ordered.map(\.id) { store.state.groups = ordered }
 
         let restored = selected.subtracting(wanted)
-        let appearing = Set(contents.items.filter { restored.contains($0.group) }.map(\.id))
+        let appearing = Set(contents.items.filter { restored.contains($0.groupID) }.map(\.id))
         let names = Dictionary(contents.items.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         return try await Task.detached(priority: .userInitiated) {
             try MenuBarOrder.apply(shown: choice.shown, moved: choice.moved, appearing: appearing, names: names)
@@ -334,7 +341,7 @@ final class Enclosure {
 
     private func freshIndex(for ids: Set<String>, in contents: SettingsContents) async throws -> SettingIndex {
         let stale = ids.contains { id in
-            guard let group = contents.groups[id], group.usesSwitch else { return false }
+            guard let group = contents.groups[id], group.hiding == .systemSwitch else { return false }
             guard let box = contents.index.control(for: group) else { return !contents.index.isRead }
             return (try? MenuSettings.isOn(box)) == nil
         }
@@ -345,7 +352,7 @@ final class Enclosure {
         guard var record = contents.groups[id] else { throw BarError("The selected item is no longer available.") }
         if let key = Kilobat.key(for: record) {
             guard Kilobat.isOn(key) else { throw BarError("\(record.name) is already off in Kilobat.") }
-            record.glyphs = [Glyph(itemID: key, label: record.name, snapshot: nil, width: 0)]
+            record.glyphs = [Glyph(itemID: key, label: record.name, snapshot: nil, pointWidth: 0)]
         } else {
             let hosted = try Inventory.read()[id]
             let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first
@@ -355,9 +362,9 @@ final class Enclosure {
             record.glyphs = []
             for item in live.items { record.glyphs.append(await Inventory.snapshot(item, afterPlacement: true)) }
             if Self.prefersRuntime(record) {
-                record.usesRuntimeVisibility = true
+                record.hidesWithAllowList = true
             } else if let box = index.control(for: record) {
-                record.usesRuntimeVisibility = nil
+                record.hidesWithAllowList = false
                 guard try MenuSettings.isOn(box) else { throw BarError("\(record.name) is already hidden.") }
             } else {
                 throw BarError("No visibility control is available for \(record.name).")
@@ -367,8 +374,8 @@ final class Enclosure {
         do {
             try await hide(record, in: index, capture: true)
         } catch {
-            if store.state.owned.contains(id) { try await restore(record, in: index) }
-            store.state.owned.remove(id)
+            if store.state.restoreOnQuit.contains(id) { try await restore(record, in: index) }
+            store.state.restoreOnQuit.remove(id)
             store.state.groups.removeAll { $0.id == id }
             throw error
         }
@@ -378,7 +385,7 @@ final class Enclosure {
         guard let group = store.state.group(groupID), group.glyphs.indices.contains(glyphIndex) else { return }
         let glyph = group.glyphs[glyphIndex]
         try await endReveal()
-        if group.isRuntime, let native = Inventory.nativeMenu(for: group, glyph: glyph) {
+        if group.hiding == .allowList, let native = Inventory.nativeMenu(for: group, glyph: glyph) {
             AXUIElementSetMessagingTimeout(native, 0.25)
             let result = AX.press(native)
             if result == .success || result == .cannotComplete { return }
@@ -402,8 +409,8 @@ final class Enclosure {
 
     private func reveal(_ group: Group, glyph: Glyph, in index: SettingIndex) async throws -> Item {
         if let key = Kilobat.key(for: group) {
-            if Kilobat.isOn(key) { _ = try await Kilobat.change(key, on: false) }
-            if let item = try await Kilobat.change(key, on: true).item { return item }
+            if Kilobat.isOn(key) { _ = try await Kilobat.setButton(key, shown: false) }
+            if let item = try await Kilobat.setButton(key, shown: true).item { return item }
         } else {
             try await restore(group, in: index)
             for _ in 0..<22 {
@@ -422,7 +429,7 @@ final class Enclosure {
         })
         let previous = Self.windows(of: owners)
         var clicked = false
-        if group.isKilobat || group.isRuntime {
+        if group.hiding != .systemSwitch {
             clicked = try await Inventory.clickWhenPlaced(item)
         }
         if !clicked {

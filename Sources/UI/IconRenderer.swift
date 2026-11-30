@@ -7,7 +7,7 @@ enum IconRenderer {
     private static let cache = NSCache<NSData, NSImage>()
 
     static func icon(for group: Group, glyph: Glyph? = nil) -> NSImage {
-        if let glyph, let data = glyph.snapshot, let image = processed(data, pointWidth: glyph.width) {
+        if let glyph, let data = glyph.snapshot, let image = processed(data, pointWidth: glyph.pointWidth) {
             return image
         }
         return fallback(for: group)
@@ -43,14 +43,14 @@ enum IconRenderer {
         if let cached = cache.object(forKey: data as NSData) { return cached }
         guard let source = NSBitmapImageRep(data: data)?.cgImage, source.width > 0, source.height > 0 else { return nil }
         let scale = pointWidth > 0 ? max(1, CGFloat(source.width) / pointWidth) : 2
-        let image = Bitmap(source).flatMap(clean)
-            ?? NSImage(cgImage: source, size: NSSize(width: source.width, height: source.height))
-        image.size = NSSize(width: image.size.width / scale, height: image.size.height / scale)
+        let image = Bitmap(source).flatMap { clean($0, scale: scale) }
+            ?? NSImage(cgImage: source, size: NSSize(width: CGFloat(source.width) / scale, height: CGFloat(source.height) / scale))
         cache.setObject(image, forKey: data as NSData)
         return image
     }
 
-    private static func clean(_ bitmap: Bitmap) -> NSImage? {
+    /// Removes the captured menu bar background and trims to the glyph, sized in points.
+    private static func clean(_ bitmap: Bitmap, scale: CGFloat) -> NSImage? {
         guard let background = bitmap.flatBorderColor() else { return nil }
         var output = bitmap
         var minX = bitmap.width, minY = bitmap.height, maxX = -1, maxY = -1
@@ -68,7 +68,7 @@ enum IconRenderer {
         guard maxX >= minX, maxY >= minY else { return nil }
         let crop = CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
         guard let cgImage = output.makeImage()?.cropping(to: crop) else { return nil }
-        let image = NSImage(cgImage: cgImage, size: NSSize(width: crop.width, height: crop.height))
+        let image = NSImage(cgImage: cgImage, size: NSSize(width: crop.width / scale, height: crop.height / scale))
         image.isTemplate = !colorful
         return image
     }
@@ -76,7 +76,7 @@ enum IconRenderer {
     private static let noiseAlpha = 0.035
 
     private static func colorToAlpha(removing background: RGB, from pixel: Pixel) -> (Double, RGB) {
-        let c = pixel.rgb
+        let c = pixel.unpremultipliedRGB
         func channelAlpha(_ value: Double, _ bg: Double) -> Double {
             if value > bg { return (value - bg) / (1 - bg) }
             if value < bg { return (bg - value) / bg }
@@ -108,7 +108,7 @@ struct Pixel {
 
     var alpha: Double { Double(a) / 255 }
 
-    var rgb: RGB {
+    var unpremultipliedRGB: RGB {
         guard a > 0 else { return RGB(r: 0, g: 0, b: 0) }
         let scale = 255 * alpha
         return RGB(r: min(1, Double(r) / scale), g: min(1, Double(g) / scale), b: min(1, Double(b) / scale))
@@ -152,8 +152,8 @@ struct Bitmap {
     func flatBorderColor() -> RGB? {
         guard width >= 3, height >= 3 else { return nil }
         var border = [RGB]()
-        for x in 0..<width { border.append(self[x, 0].rgb); border.append(self[x, height - 1].rgb) }
-        for y in 1..<(height - 1) { border.append(self[0, y].rgb); border.append(self[width - 1, y].rgb) }
+        for x in 0..<width { border.append(self[x, 0].unpremultipliedRGB); border.append(self[x, height - 1].unpremultipliedRGB) }
+        for y in 1..<(height - 1) { border.append(self[0, y].unpremultipliedRGB); border.append(self[width - 1, y].unpremultipliedRGB) }
         func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
         let background = RGB(r: median(border.map(\.r)), g: median(border.map(\.g)), b: median(border.map(\.b)))
         let matching = border.filter { $0.distance(to: background) < 0.1 }.count

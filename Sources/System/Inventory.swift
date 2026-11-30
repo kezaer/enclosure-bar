@@ -166,7 +166,7 @@ enum Inventory {
     }
 
     @MainActor static func snapshot(_ item: Item, afterPlacement: Bool = false) async -> Glyph {
-        let fallback = Glyph(itemID: item.itemID, label: item.label, snapshot: nil, width: 0)
+        let fallback = Glyph(itemID: item.itemID, label: item.label, snapshot: nil, pointWidth: 0)
         guard Permissions.screenCapture else { return fallback }
         // The hit target moves ahead of the drawn icon during insertion, so
         // persistent previews wait for the animation to finish.
@@ -183,7 +183,7 @@ enum Inventory {
         guard isVisible(), let image = try? await SCScreenshotManager.captureImage(in: rect),
               AX.frame(item.element) == rect, isVisible() else { return fallback }
         let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        return Glyph(itemID: item.itemID, label: item.label, snapshot: png, width: rect.width, settled: afterPlacement)
+        return Glyph(itemID: item.itemID, label: item.label, snapshot: png, pointWidth: rect.width, isSettled: afterPlacement)
     }
 }
 

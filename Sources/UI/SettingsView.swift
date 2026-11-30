@@ -1,8 +1,6 @@
 import ServiceManagement
 import SwiftUI
 
-private let space = "settings"
-
 struct SettingsView: View {
     @Bindable var model: SettingsModel
 
@@ -28,7 +26,7 @@ struct SettingsView: View {
         }
         .frame(minWidth: 640, maxWidth: model.maxWidth)
         .fixedSize(horizontal: true, vertical: false)
-        .coordinateSpace(.named(space))
+        .coordinateSpace(.settings)
         .overlay(alignment: .topLeading) { DragOverlay(model: model) }
     }
 }
@@ -80,7 +78,7 @@ private struct RowCard: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(isTarget ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: 1)
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { model.rowFrames[row] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .settings) } action: { model.rowFrames[row] = $0 }
             .animation(.snappy(duration: 0.22), value: ids)
             .animation(.easeOut(duration: 0.12), value: isTarget)
         }
@@ -93,30 +91,30 @@ private struct Tile: View {
     @State private var hovering = false
 
     private var isDragged: Bool { model.drag?.item.id == item.id }
-    private var isLocked: Bool { item.isPinned || item.lockReason != nil }
+    private var staysInMenuBar: Bool { item.isPinned || item.lockReason != nil }
 
     var body: some View {
         TileLabel(item: item, highlighted: hovering && !isDragged)
             .opacity(isDragged ? 0.35 : item.isPinned ? 0.55 : 1)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { model.tileFrames[item.id] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .settings) } action: { model.tileFrames[item.id] = $0 }
             .onHover { inside in
                 hovering = inside
                 if inside { model.hovered = item.id } else if model.hovered == item.id { model.hovered = nil }
             }
             .onTapGesture { model.toggle(item.id) }
             .gesture(
-                DragGesture(minimumDistance: 4, coordinateSpace: .named(space))
+                DragGesture(minimumDistance: 4, coordinateSpace: .settings)
                     .onChanged { model.dragChanged(item.id, to: $0.location) }
                     .onEnded { _ in model.dragEnded() }
             )
-            .help(isLocked ? "\(item.name) — \(item.lockReason ?? "Stays in the menu bar")" : item.name)
+            .help(staysInMenuBar ? "\(item.name) — \(item.lockReason ?? "Stays in the menu bar")" : item.name)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.name)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier(item.id)
             .accessibilityAction { model.toggle(item.id) }
             .accessibilityActions {
-                if !isLocked { Button("Move to Other Row") { model.toggle(item.id) } }
+                if !staysInMenuBar { Button("Move to Other Row") { model.toggle(item.id) } }
                 if !item.isPinned {
                     Button("Move Left") { model.nudge(item.id, by: -1) }
                     Button("Move Right") { model.nudge(item.id, by: 1) }
@@ -130,7 +128,7 @@ private struct TileLabel: View {
     var highlighted = false
 
     private var icon: NSImage {
-        item.group == Bundle.main.bundleIdentifier ? Preferences.shared.iconStyle.image : item.icon
+        item.groupID == Bundle.main.bundleIdentifier ? Preferences.shared.iconStyle.image : item.icon
     }
 
     var body: some View {

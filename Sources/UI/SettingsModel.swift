@@ -1,14 +1,20 @@
 import AppKit
 import ServiceManagement
+import SwiftUI
+
+extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
+    /// The Settings window's content: `rowFrames` and `tileFrames` are in it.
+    static var settings: NamedCoordinateSpace { .named("settings") }
+}
 
 struct SettingsItem: Identifiable {
     let id: String
-    let group: String
+    let groupID: String
     let name: String
     let icon: NSImage
     let lockReason: String?
 
-    var isPinned: Bool { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains(group) }
+    var isPinned: Bool { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains(groupID) }
 }
 
 struct SettingsContents {
@@ -20,7 +26,8 @@ struct SettingsContents {
 }
 
 struct SettingsChoice {
-    let hidden: [String]
+    /// Each hidden group once, in row order.
+    let hiddenGroups: [String]
     let shown: [String]
     let moved: Set<String>
 }
@@ -98,7 +105,7 @@ final class SettingsModel {
 
     func load(_ contents: SettingsContents) {
         items = Dictionary(contents.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        hidden = contents.hiddenGroups.flatMap { group in contents.items.filter { $0.group == group }.map(\.id) }
+        hidden = contents.hiddenGroups.flatMap { group in contents.items.filter { $0.groupID == group }.map(\.id) }
         shown = contents.items.map(\.id).filter { !hidden.contains($0) }
         if let notice = contents.notice { error = notice }
     }
@@ -169,7 +176,7 @@ final class SettingsModel {
 
     private func peers(in row: Row, for item: SettingsItem) -> [String] {
         let crossing = hidden.contains(item.id) != (row == .hidden)
-        return ids(in: row).filter { crossing ? items[$0]?.group != item.group : $0 != item.id }
+        return ids(in: row).filter { crossing ? items[$0]?.groupID != item.groupID : $0 != item.id }
     }
 
     private func insertionAnchor(for item: SettingsItem, in row: Row, at point: CGPoint) -> String? {
@@ -204,7 +211,7 @@ final class SettingsModel {
         }
         let previous = (shown, hidden)
         let source = hidden.contains(item.id) ? hidden : shown
-        let affected = crossing ? source.filter { items[$0]?.group == item.group } : [item.id]
+        let affected = crossing ? source.filter { items[$0]?.groupID == item.groupID } : [item.id]
         shown.removeAll(where: affected.contains)
         hidden.removeAll(where: affected.contains)
         var target = toHidden ? hidden : shown
@@ -212,7 +219,9 @@ final class SettingsModel {
         if toHidden { hidden = target } else { shown = target }
         guard (shown, hidden) != previous else { return }
 
-        let choice = SettingsChoice(hidden: hidden.compactMap { items[$0]?.group }, shown: shown,
+        var seen = Set<String>()
+        let hiddenGroups = hidden.compactMap { items[$0]?.groupID }.filter { seen.insert($0).inserted }
+        let choice = SettingsChoice(hiddenGroups: hiddenGroups, shown: shown,
                                     moved: toHidden || !placeOnBar ? [] : Set(affected))
         error = nil
         notice = nil
@@ -224,7 +233,7 @@ final class SettingsModel {
     func statusIconChanged(shown: Bool) {
         guard !isClosing else { return }
         let own = Bundle.main.bundleIdentifier
-        events.continuation.yield(.reloadRows { contents in contents.items.contains { $0.group == own } == shown })
+        events.continuation.yield(.reloadRows { contents in contents.items.contains { $0.groupID == own } == shown })
     }
 
     func finish() {

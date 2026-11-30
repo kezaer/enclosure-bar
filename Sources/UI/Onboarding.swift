@@ -26,7 +26,7 @@ final class PermissionsModel {
     }
 
     func requestAccessibility() {
-        Permissions.requestAccessibility(prompt: !askedForAccessibility)
+        Permissions.openAccessibilitySettings(showingPrompt: !askedForAccessibility)
         askedForAccessibility = true
     }
 
