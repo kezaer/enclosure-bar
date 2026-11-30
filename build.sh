@@ -33,6 +33,15 @@ rm -rf "$bundle/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" \
 mkdir -p "$bundle/Contents/Resources"
 cp Vendor/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
 
+# App icon: every size macOS asks for, from the 1024 px master.
+iconset="$obj/AppIcon.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+    sips -z $size $size Assets/AppIcon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) Assets/AppIcon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$bundle/Contents/Resources/AppIcon.icns"
+
 # Hardened runtime is required for notarization. Release builds also need a
 # secure timestamp, which contacts Apple's timestamp server. Sign inside out.
 if [ "${RELEASE:-}" = 1 ]; then timestamp=--timestamp; else timestamp=--timestamp=none; fi

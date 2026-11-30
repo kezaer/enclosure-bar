@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- New app icon: the glass capsule, holding three menu bar items.
+
 ## 1.0.2
 
 - Settings stays in front while it moves items in the menu bar, instead of dropping behind other windows until the move finishes.
