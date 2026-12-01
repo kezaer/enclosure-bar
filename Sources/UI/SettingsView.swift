@@ -213,7 +213,7 @@ private struct OptionsSection: View {
                     .onChange(of: preferences.showsStatusIcon) { model.statusIconChanged(shown: preferences.showsStatusIcon) }
             }
             OptionRow(title: "Show who is recording",
-                      detail: "macOS always shows an orange dot by the clock while the microphone is on. Turn this on to bring hidden apps back during calls, so macOS can also name the app") {
+                      detail: "Bring hidden apps back during calls, so macOS can name the app recording. Off, macOS still shows an orange dot by the clock") {
                 Toggle("Show who is recording", isOn: $preferences.revealsDuringCapture)
             }
             OptionRow(title: "Something not working?",
@@ -249,7 +249,10 @@ private struct OptionRow<Accessory: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            // Long details wrap instead of widening the window.
+            .frame(maxWidth: 460, alignment: .leading)
             Spacer()
             HStack(spacing: 8) { accessory }
                 .toggleStyle(.switch)
