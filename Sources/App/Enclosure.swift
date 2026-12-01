@@ -136,9 +136,10 @@ final class Enclosure {
     func diagnosticsReport() async -> String {
         let hidden = store.state.groups.map(\.id)
         let runtimeHidden = runtime.excluded.sorted()
+        let liftedForRecording = runtime.isSuspended
         return await gate.run {
             await Task.detached(priority: .userInitiated) {
-                await Diagnostics.report(hidden: hidden, runtimeHidden: runtimeHidden)
+                await Diagnostics.report(hidden: hidden, runtimeHidden: runtimeHidden, liftedForRecording: liftedForRecording)
             }.value
         }
     }

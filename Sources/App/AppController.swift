@@ -140,6 +140,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// resuming hides them again. The queued work reads the switch when it runs,
     /// so quick toggles end in the state last chosen.
     private func pauseChanged() {
+        Diagnostics.log(preferences.isPaused ? "Paused" : "Resumed")
         pill.hide()
         pauseItem.state = preferences.isPaused ? .on : .off
         statusItem.button?.appearsDisabled = preferences.isPaused
@@ -161,6 +162,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let suspend = capturing && preferences.revealsDuringCapture
         guard suspend != ruleSuspendedForCapture else { return }
         ruleSuspendedForCapture = suspend
+        Diagnostics.log(suspend ? "Recording started: showing hidden apps" : "Recording stopped: hiding apps again")
         enclosure.perform { [enclosure] in try await enclosure.setCaptureActive(suspend) }
     }
 

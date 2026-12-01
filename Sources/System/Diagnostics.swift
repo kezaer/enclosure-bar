@@ -16,7 +16,7 @@ enum Diagnostics {
         }
     }
 
-    nonisolated static func report(hidden: [String], runtimeHidden: [String]) async -> String {
+    nonisolated static func report(hidden: [String], runtimeHidden: [String], liftedForRecording: Bool) async -> String {
         var lines: [String] = []
         func add(_ line: String = "") { lines.append(line) }
         let info = Bundle.main.infoDictionary ?? [:]
@@ -29,6 +29,8 @@ enum Diagnostics {
         add("Permissions: Accessibility \(yes(Permissions.accessibility)), Screen Recording \(yes(Permissions.screenCapture)), post events \(yes(CGPreflightPostEventAccess()))")
         add("Allow-list hiding: supported \(yes(RuntimeVisibility.isSupported)), hiding \(runtimeHidden.isEmpty ? "nothing" : runtimeHidden.joined(separator: ", "))")
         add("Hidden in Enclosure Bar: \(hidden.isEmpty ? "nothing" : hidden.joined(separator: ", "))")
+        let recording = CaptureMonitor.appsRecordingAudio()
+        add("Recording: microphone \(recording.isEmpty ? "not in use" : "used by " + recording.joined(separator: ", ")), camera \(CaptureMonitor.cameraInUse() ? "in use" : "not in use"); hiding lifted for recording \(yes(liftedForRecording))")
 
         add()
         add("Displays (Quartz coordinates):")

@@ -22,36 +22,42 @@ final class CaptureMonitor {
     }
 
     private func poll() {
-        let capturing = Self.microphoneInUse() || Self.cameraInUse()
+        let capturing = !Self.appsRecordingAudio().isEmpty || Self.cameraInUse()
         guard capturing != isCapturing else { return }
         isCapturing = capturing
         onChange(capturing)
     }
 
-    private static func microphoneInUse() -> Bool {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+    /// Apps reading microphone input, as macOS's recording indicator counts them.
+    /// A device can report itself running while nothing records: an app that
+    /// keeps the audio engine open without reading input holds it on.
+    nonisolated static func appsRecordingAudio() -> [String] {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return false }
-        var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &devices) == noErr else { return false }
-        return devices.contains { device in
-            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
-                                                     mScope: kAudioObjectPropertyScopeInput,
-                                                     mElement: kAudioObjectPropertyElementMain)
-            var streamSize: UInt32 = 0
-            guard AudioObjectGetPropertyDataSize(device, &streams, 0, nil, &streamSize) == noErr, streamSize > 0 else { return false }
-            var running = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
-                                                     mScope: kAudioObjectPropertyScopeGlobal,
-                                                     mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
+        var processes = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &processes) == noErr else { return [] }
+        return processes.compactMap { process in
+            var input = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,
+                                                   mScope: kAudioObjectPropertyScopeGlobal,
+                                                   mElement: kAudioObjectPropertyElementMain)
             var value: UInt32 = 0
             var valueSize = UInt32(MemoryLayout<UInt32>.size)
-            return AudioObjectGetPropertyData(device, &running, 0, nil, &valueSize, &value) == noErr && value != 0
+            guard AudioObjectGetPropertyData(process, &input, 0, nil, &valueSize, &value) == noErr, value != 0 else { return nil }
+            var bundle = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyBundleID,
+                                                    mScope: kAudioObjectPropertyScopeGlobal,
+                                                    mElement: kAudioObjectPropertyElementMain)
+            var id: Unmanaged<CFString>?
+            var idSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(process, &bundle, 0, nil, &idSize, &id) == noErr,
+                  let name = id?.takeRetainedValue() as String?, !name.isEmpty else { return "pid \(process)" }
+            return name
         }
     }
 
-    private static func cameraInUse() -> Bool {
+    nonisolated static func cameraInUse() -> Bool {
         var address = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
                                                 mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
                                                 mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
