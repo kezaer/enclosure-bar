@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.15
+
+- Temporarily Disable Enclosure Bar is now called Pause Enclosure Bar, and has its own section in the menu bar icon's menu.
+
 ## 1.0.14
 
 - Temporarily Disable Enclosure Bar, in the menu bar icon's menu and at the end of Settings, puts every hidden item back in the menu bar until you turn it off again or relaunch. Handy for ruling Enclosure Bar out when something in the menu bar misbehaves.
