@@ -132,8 +132,9 @@ final class Enclosure {
     /// they leave the right side of the menu bar as arranged. Best effort: an
     /// item behind the notch can't be dragged.
     private func moveToStart(_ groupIDs: Set<String>) async {
+        let hidden = runtime.excluded
         do {
-            try await Task.detached(priority: .userInitiated) { try MenuBarOrder.moveToStart(groupIDs) }.value
+            try await Task.detached(priority: .userInitiated) { try MenuBarOrder.moveToStart(groupIDs, hidden: hidden) }.value
         } catch {
             Diagnostics.log("Couldn’t move \(groupIDs.sorted()) left of the shown items: \(error.localizedDescription)")
         }

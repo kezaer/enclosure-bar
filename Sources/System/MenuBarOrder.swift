@@ -64,13 +64,15 @@ enum MenuBarOrder {
     }
 
     /// Drags the items of `groups` (app IDs) left of every other item, keeping
-    /// their order. Items already there are not dragged.
-    static func moveToStart(_ groups: Set<String>) throws {
+    /// their order. Items already there are not dragged. Apps in `hidden` are
+    /// skipped: one hidden a moment ago can keep a stale, clickable-looking slot.
+    static func moveToStart(_ groups: Set<String>, hidden: Set<String>) throws {
         // Only the active display's bar lays items out; the others hold placeholders.
-        // Apps hidden a moment ago can keep stale slots there, so only items that
-        // can actually be clicked count.
         let layout = try slotsPerDisplay().max { $0.count < $1.count } ?? []
-        let order = layout.filter(isReachable).map(\.id)
+        let order = layout.filter(isReachable).map(\.id).filter { id in
+            let owner = String(id.prefix { $0 != "|" })
+            return groups.contains(owner) || !hidden.contains(owner)
+        }
         let ids = order.filter { groups.contains(String($0.prefix { $0 != "|" })) }
         guard !ids.isEmpty, ids != Array(order.prefix(ids.count)) else { return }
         _ = try apply(shown: ids + order.filter { !ids.contains($0) }, moved: Set(ids), appearing: [], names: [:])
