@@ -139,19 +139,26 @@ final class Enclosure {
         }
     }
 
-    /// Briefly lifts the rule to move every app it hides to the start of the menu bar.
+    /// Moves every app the rule hides to the start of the menu bar. Each is
+    /// shown on its own, so the bar has room for it beside the notch.
     func moveHiddenToStart() async throws {
-        let ids = runtime.excluded.filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
-        guard !ids.isEmpty, !isStopping else { return }
-        let wasSuspended = runtime.isSuspended
-        try await runtime.setSuspended(true)
-        for _ in 0..<15 {
-            let live = (try? Inventory.read()) ?? [:]
-            if ids.allSatisfy({ live[$0]?.items.contains { !AX.frame($0.element).isEmpty } == true }) { break }
-            try await Task.sleep(for: .milliseconds(100))
+        let hidden = runtime.excluded
+        guard !runtime.isSuspended, !isStopping else { return }
+        do {
+            for id in hidden.sorted() where !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
+                guard !isStopping else { break }
+                try await runtime.setExcluded(hidden.subtracting([id]))
+                for _ in 0..<15 {
+                    if (try? Inventory.read())?[id]?.items.contains(where: { !AX.frame($0.element).isEmpty }) == true { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                await moveToStart([id])
+            }
+        } catch {
+            try? await runtime.setExcluded(hidden)
+            throw error
         }
-        await moveToStart(ids)
-        if !wasSuspended { try await runtime.setSuspended(false) }
+        try await runtime.setExcluded(hidden)
     }
 
     private func switchesIfNeeded(for groups: [Group]) async throws -> SettingIndex {
