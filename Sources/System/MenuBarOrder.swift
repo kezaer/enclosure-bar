@@ -67,7 +67,10 @@ enum MenuBarOrder {
     /// their order. Items already there are not dragged.
     static func moveToStart(_ groups: Set<String>) throws {
         // Only the active display's bar lays items out; the others hold placeholders.
-        let order = try slotsPerDisplay().max { $0.count < $1.count }?.map(\.id) ?? []
+        // Apps hidden a moment ago can keep stale slots there, so only items that
+        // can actually be clicked count.
+        let layout = try slotsPerDisplay().max { $0.count < $1.count } ?? []
+        let order = layout.filter(isReachable).map(\.id)
         let ids = order.filter { groups.contains(String($0.prefix { $0 != "|" })) }
         guard !ids.isEmpty, ids != Array(order.prefix(ids.count)) else { return }
         _ = try apply(shown: ids + order.filter { !ids.contains($0) }, moved: Set(ids), appearing: [], names: [:])
