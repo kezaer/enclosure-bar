@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.16
+
+- Show who is recording no longer brings every hidden app back when nothing is recording. Some apps keep the microphone switched on without listening, and Enclosure Bar took that for a recording. It now counts only apps that are actually recording, as the macOS recording indicator does.
+- Copy Diagnostics reports which apps are recording and whether hiding is lifted for them.
+
 ## 1.0.15
 
 - Temporarily Disable Enclosure Bar is now called Pause Enclosure Bar, and has its own section in the menu bar icon's menu.
