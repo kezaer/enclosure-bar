@@ -96,11 +96,18 @@ enum MenuSettings {
 
     @MainActor static func set(_ box: AXUIElement, on: Bool) async throws {
         guard try isOn(box) != on else { return }
-        guard AX.press(box) == .success else { throw BarError("System Settings could not change the Menu Bar switch.") }
-        for _ in 0..<16 {
+        // A busy System Settings, such as right after it opens, answers after the
+        // messaging timeout: the press still lands, so wait for the switch to move.
+        let result = AX.press(box)
+        guard result == .success || result == .cannotComplete else {
+            Diagnostics.log("Menu Bar switch press failed: AXError \(result.rawValue)")
+            throw BarError("System Settings could not change the Menu Bar switch.")
+        }
+        for _ in 0..<40 {
             if (try? isOn(box)) == on { return }
             try await Task.sleep(for: .milliseconds(80))
         }
+        Diagnostics.log("Menu Bar switch did not move after press (AXError \(result.rawValue))")
         throw BarError("System Settings did not confirm the Menu Bar change.")
     }
 }
