@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.17
+
+- Hiding or showing macOS's own items (Spotlight, Sound, Wi-Fi) no longer fails with "System Settings could not change the Menu Bar switch" when System Settings is slow to respond, as it can be right after an update.
+
 ## 1.0.16
 
 - Show who is recording no longer brings every hidden app back when nothing is recording. Some apps keep the microphone switched on without listening, and Enclosure Bar took that for a recording. It now counts only apps that are actually recording, as the macOS recording indicator does.
