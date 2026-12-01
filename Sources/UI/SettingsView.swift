@@ -251,8 +251,9 @@ private struct OptionRow<Accessory: View>: View {
                 Text(detail).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // Long details wrap instead of widening the window.
-            .frame(maxWidth: 460, alignment: .leading)
+            // A fixed width lets long details wrap instead of widening the window,
+            // and gives the window's size the wrapped height.
+            .frame(width: 372, alignment: .leading)
             Spacer()
             HStack(spacing: 8) { accessory }
                 .toggleStyle(.switch)

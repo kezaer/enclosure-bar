@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.21
+
+- The bottom of the Settings window is no longer cut off. 1.0.20 sized the window before wrapping the longer option descriptions, which pushed the footer against its edge.
+
 ## 1.0.20
 
 - The Settings window is back to its usual width. A long option description had stretched it; descriptions now wrap.
