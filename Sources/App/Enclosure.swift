@@ -115,6 +115,8 @@ final class Enclosure {
 
     func restoreAll() async throws {
         revealWatch?.cancel()
+        revealWatch = nil
+        revealed = nil
         let owned = store.state.groups.filter { store.state.restoreOnQuit.contains($0.id) }
         let index = try await switchesIfNeeded(for: owned)
         for group in owned {

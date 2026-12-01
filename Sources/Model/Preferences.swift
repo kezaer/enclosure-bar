@@ -84,7 +84,13 @@ final class Preferences {
         didSet { UserDefaults.standard.set(iconStyle.rawValue, forKey: Self.iconStyleKey); onChange() }
     }
 
+    /// Not saved: Enclosure Bar hides apps again at the next launch.
+    var isTemporarilyDisabled = false {
+        didSet { if isTemporarilyDisabled != oldValue { onDisabledChange() } }
+    }
+
     @ObservationIgnored var onChange: () -> Void = {}
+    @ObservationIgnored var onDisabledChange: () -> Void = {}
 
     private init() {
         let defaults = UserDefaults.standard

@@ -6,6 +6,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let preferences = Preferences.shared
     private let menu = NSMenu()
+    private let disableItem = NSMenuItem(title: "Temporarily Disable Enclosure Bar", action: #selector(toggleDisabled), keyEquivalent: "")
     private lazy var pill = PillPanel(
         open: { [weak self] entry in self?.open(entry) },
         openSettings: { [weak self] in self?.openSettings() })
@@ -84,7 +85,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func applySavedChoicesIfPending() {
-        guard savedChoicesPending, Permissions.accessibility else { return }
+        guard savedChoicesPending, Permissions.accessibility, !preferences.isTemporarilyDisabled else { return }
         savedChoicesPending = false
         enclosure.perform { [enclosure] in try await enclosure.applySaved() }
     }
@@ -121,12 +122,33 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        disableItem.target = self
+        menu.addItem(disableItem)
         menu.addItem(withTitle: "Hide Menu Bar Icon", action: #selector(hideStatusIcon), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
 
         preferences.onChange = { [weak self] in self?.applyPreferences() }
+        preferences.onDisabledChange = { [weak self] in self?.disabledChanged() }
         applyPreferences()
+    }
+
+    @objc private func toggleDisabled() { preferences.isTemporarilyDisabled.toggle() }
+
+    /// Disabling puts every hidden item back in the menu bar, as quitting does;
+    /// enabling hides them again. The queued work reads the switch when it runs,
+    /// so quick toggles end in the state last chosen.
+    private func disabledChanged() {
+        pill.hide()
+        disableItem.state = preferences.isTemporarilyDisabled ? .on : .off
+        statusItem.button?.appearsDisabled = preferences.isTemporarilyDisabled
+        enclosure.perform { [enclosure, preferences] in
+            if preferences.isTemporarilyDisabled {
+                try await enclosure.restoreAll()
+            } else if Permissions.accessibility && !OnboardingWindow.isNeeded {
+                try await enclosure.applySaved()
+            }
+        }
     }
 
     private func updateCaptureMonitor() {
@@ -177,7 +199,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func togglePill() {
         guard quitState == .running else { return }
         if pill.isVisible { pill.hide(); return }
-        if enclosure.groups.isEmpty || OnboardingWindow.isNeeded { openSettings(); return }
+        // While disabled the pill has nothing to open; Settings holds the switch
+        // to turn Enclosure Bar back on, even with the menu bar icon hidden.
+        if enclosure.groups.isEmpty || OnboardingWindow.isNeeded || preferences.isTemporarilyDisabled { openSettings(); return }
         applySavedChoicesIfPending()
         pill.show(groups: enclosure.groups)
         enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true }
