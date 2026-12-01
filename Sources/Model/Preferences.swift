@@ -85,12 +85,12 @@ final class Preferences {
     }
 
     /// Not saved: Enclosure Bar hides apps again at the next launch.
-    var isTemporarilyDisabled = false {
-        didSet { if isTemporarilyDisabled != oldValue { onDisabledChange() } }
+    var isPaused = false {
+        didSet { if isPaused != oldValue { onPauseChange() } }
     }
 
     @ObservationIgnored var onChange: () -> Void = {}
-    @ObservationIgnored var onDisabledChange: () -> Void = {}
+    @ObservationIgnored var onPauseChange: () -> Void = {}
 
     private init() {
         let defaults = UserDefaults.standard

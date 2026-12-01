@@ -78,7 +78,7 @@ private struct RowCard: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(isTarget ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: 1)
             }
-            .opacity(model.isTemporarilyDisabled ? 0.5 : 1)
+            .opacity(model.isPaused ? 0.5 : 1)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .settings) } action: { model.rowFrames[row] = $0 }
             .animation(.snappy(duration: 0.22), value: ids)
             .animation(.easeOut(duration: 0.12), value: isTarget)
@@ -221,10 +221,10 @@ private struct OptionsSection: View {
                 Button("Copy Diagnostics") { Task { await model.copyDiagnostics() } }
                     .disabled(model.isCollectingDiagnostics)
             }
-            OptionRow(title: "Temporarily disable Enclosure Bar", detail: preferences.isTemporarilyDisabled
-                      ? "Hidden items are back in the menu bar until you turn this off or relaunch"
+            OptionRow(title: "Pause Enclosure Bar", detail: preferences.isPaused
+                      ? "Hidden items are back in the menu bar until you resume or relaunch"
                       : "Put every hidden item back in the menu bar, to rule Enclosure Bar out") {
-                Toggle("Temporarily disable Enclosure Bar", isOn: $preferences.isTemporarilyDisabled)
+                Toggle("Pause Enclosure Bar", isOn: $preferences.isPaused)
             }
             if !model.screenCaptureGranted {
                 OptionRow(title: "Show real icons", detail: "Allow Screen Recording so Enclosure Bar can show the actual menu bar icons") {

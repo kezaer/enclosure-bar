@@ -89,7 +89,7 @@ final class SettingsModel {
         notice = "Diagnostics copied. Paste them into a message or a GitHub issue."
     }
 
-    var isTemporarilyDisabled: Bool { Preferences.shared.isTemporarilyDisabled }
+    var isPaused: Bool { Preferences.shared.isPaused }
 
     func ids(in row: Row) -> [String] { row == .shown ? shown : hidden }
     func item(_ id: String) -> SettingsItem? { items[id] }
@@ -98,7 +98,7 @@ final class SettingsModel {
         if let name = drag?.item.name { return name }
         if let notice { return notice }
         if pending > 0 { return "Updating the menu bar…" }
-        if isTemporarilyDisabled { return "Enclosure Bar is disabled. Turn it back on to move items." }
+        if isPaused { return "Enclosure Bar is paused. Resume it to move items." }
         if let hovered, let item = items[hovered] {
             if let lockReason = item.lockReason { return "\(item.name) — \(lockReason)" }
             return hidden.contains(hovered) ? "\(item.name) — click to show in the menu bar" : "\(item.name) — click to move into Enclosure Bar"
@@ -151,7 +151,7 @@ final class SettingsModel {
     }
 
     func dragChanged(_ id: String, to location: CGPoint) {
-        guard let item = items[id], !item.isPinned, !isTemporarilyDisabled else { return }
+        guard let item = items[id], !item.isPinned, !isPaused else { return }
         var drag = drag ?? Drag(item: item, location: location, target: nil, before: nil, refused: false)
         drag.location = location
         drag.target = Row.allCases.first { rowFrames[$0]?.insetBy(dx: -8, dy: -8).contains(location) == true }
@@ -206,7 +206,7 @@ final class SettingsModel {
     }
 
     private func move(_ item: SettingsItem, toHidden: Bool, before anchor: String?, placeOnBar: Bool) {
-        guard !isClosing, !isReloading, !isTemporarilyDisabled else { return }
+        guard !isClosing, !isReloading, !isPaused else { return }
         let crossing = hidden.contains(item.id) != toHidden
         if crossing, let lockReason = item.lockReason {
             notice = lockReason
