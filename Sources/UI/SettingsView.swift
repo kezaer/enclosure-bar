@@ -184,9 +184,6 @@ private struct OptionsSection: View {
                 Toggle("Check for updates automatically", isOn: Binding(
                     get: { Updater.shared.automaticallyChecks },
                     set: { Updater.shared.automaticallyChecks = $0 }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
             }
             OptionRow(title: "Launch at login", detail: model.loginStatus == .requiresApproval
                       ? "Waiting for approval in System Settings" : "Start Enclosure Bar when you log in") {
@@ -196,9 +193,6 @@ private struct OptionsSection: View {
                 Toggle("Launch at login", isOn: Binding(
                     get: { model.loginStatus == .enabled },
                     set: { model.setLaunchAtLogin($0) }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
             }
             OptionRow(title: "Menu bar icon", detail: preferences.showsStatusIcon
                       ? "Click it to open Enclosure Bar, right-click for options"
@@ -213,21 +207,14 @@ private struct OptionsSection: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    .labelsHidden()
                     .fixedSize()
                 }
                 Toggle("Show menu bar icon", isOn: $preferences.showsStatusIcon)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
                     .onChange(of: preferences.showsStatusIcon) { model.statusIconChanged(shown: preferences.showsStatusIcon) }
             }
             OptionRow(title: "Show who is recording",
                       detail: "Hidden apps return to the menu bar while a microphone or camera is in use, so macOS can show which app is recording") {
                 Toggle("Show who is recording", isOn: $preferences.revealsDuringCapture)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
             }
             OptionRow(title: "Something not working?",
                       detail: "Copy a report about this Mac’s menu bar to send with a bug report") {
@@ -238,9 +225,6 @@ private struct OptionsSection: View {
                       ? "Hidden items are back in the menu bar until you turn this off or relaunch"
                       : "Put every hidden item back in the menu bar, to rule Enclosure Bar out") {
                 Toggle("Temporarily disable Enclosure Bar", isOn: $preferences.isTemporarilyDisabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
             }
             if !model.screenCaptureGranted {
                 OptionRow(title: "Show real icons", detail: "Allow Screen Recording so Enclosure Bar can show the actual menu bar icons") {
@@ -267,7 +251,10 @@ private struct OptionRow<Accessory: View>: View {
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            HStack(spacing: 8) { accessory }.controlSize(.small)
+            HStack(spacing: 8) { accessory }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
         }
     }
 }
