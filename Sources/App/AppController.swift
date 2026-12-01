@@ -17,6 +17,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var barClicks: MenuBarClickMonitor?
     private let capture = CaptureMonitor()
     private var ruleSuspendedForCapture = false
+    private var revealsDuringCapture = Preferences.shared.revealsDuringCapture
 
     private var runtimeRuleStale = false
     private var runningAppsObservation: NSKeyValueObservation?
@@ -167,6 +168,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func applyPreferences() {
+        if preferences.revealsDuringCapture && !revealsDuringCapture && !preferences.isPaused {
+            enclosure.perform { [enclosure] in try await enclosure.moveHiddenToStart() }
+        }
+        revealsDuringCapture = preferences.revealsDuringCapture
         updateCaptureMonitor()
         statusItem.button?.image = preferences.iconStyle.image
         statusItem.length = preferences.iconStyle.itemLength

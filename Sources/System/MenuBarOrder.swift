@@ -63,6 +63,16 @@ enum MenuBarOrder {
         return true
     }
 
+    /// Drags the items of `groups` (app IDs) left of every other item, keeping
+    /// their order. Items already there are not dragged.
+    static func moveToStart(_ groups: Set<String>) throws {
+        // Only the active display's bar lays items out; the others hold placeholders.
+        let order = try slotsPerDisplay().max { $0.count < $1.count }?.map(\.id) ?? []
+        let ids = order.filter { groups.contains(String($0.prefix { $0 != "|" })) }
+        guard !ids.isEmpty, ids != Array(order.prefix(ids.count)) else { return }
+        _ = try apply(shown: ids + order.filter { !ids.contains($0) }, moved: Set(ids), appearing: [], names: [:])
+    }
+
     static func apply(shown: [String], moved: Set<String>, appearing: Set<String>, names: [String: String]) throws -> [String] {
         let pending = moved.intersection(shown)
         Diagnostics.log("Reorder \(pending.sorted()) within \(shown)")

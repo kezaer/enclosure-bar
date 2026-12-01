@@ -127,6 +127,33 @@ final class Enclosure {
 
     func setCaptureActive(_ active: Bool) async throws { try await runtime.setSuspended(active) }
 
+    /// Apps hidden by the allow-list come back in place when the rule lifts
+    /// (Show who is recording, Pause, quitting). Kept left of every shown item,
+    /// they leave the right side of the menu bar as arranged. Best effort: an
+    /// item behind the notch can't be dragged.
+    private func moveToStart(_ groupIDs: Set<String>) async {
+        do {
+            try await Task.detached(priority: .userInitiated) { try MenuBarOrder.moveToStart(groupIDs) }.value
+        } catch {
+            Diagnostics.log("Couldn’t move \(groupIDs.sorted()) left of the shown items: \(error.localizedDescription)")
+        }
+    }
+
+    /// Briefly lifts the rule to move every app it hides to the start of the menu bar.
+    func moveHiddenToStart() async throws {
+        let ids = runtime.excluded.filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
+        guard !ids.isEmpty, !isStopping else { return }
+        let wasSuspended = runtime.isSuspended
+        try await runtime.setSuspended(true)
+        for _ in 0..<15 {
+            let live = (try? Inventory.read()) ?? [:]
+            if ids.allSatisfy({ live[$0]?.items.contains { !AX.frame($0.element).isEmpty } == true }) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        await moveToStart(ids)
+        if !wasSuspended { try await runtime.setSuspended(false) }
+    }
+
     private func switchesIfNeeded(for groups: [Group]) async throws -> SettingIndex {
         groups.contains { $0.hiding == .systemSwitch } ? try await MenuSettings.load() : .unread
     }
@@ -373,6 +400,7 @@ final class Enclosure {
                 throw BarError("No visibility control is available for \(record.name).")
             }
         }
+        if record.hiding == .allowList { await moveToStart([id]) }
         store.state.groups.append(record)
         do {
             try await hide(record, in: index, capture: true)
