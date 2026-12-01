@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.19
+
+- Hidden apps now sit at the left end of the menu bar, so when they come back (Show who is recording, Pause or quitting) the right side keeps the order you set. Turning on Show who is recording moves the apps you already hide there, one at a time; apps you hide from now on are moved there first.
+
 ## 1.0.18
 
 - Hidden apps stay hidden during calls. Show who is recording is now off by default: macOS still shows the orange dot by the clock while the microphone is on. Turn it on to bring hidden apps back while recording, so macOS can also name the app. macOS hides that name while any app is hidden, even the recording one.
