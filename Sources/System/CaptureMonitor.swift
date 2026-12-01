@@ -2,8 +2,9 @@ import AppKit
 import CoreAudio
 import CoreMediaIO
 
-/// While the allow-list is active, macOS also hides the menu bar indicator that
-/// names the app recording.
+/// While the allow-list is active, macOS hides the menu bar indicator that names
+/// the app recording, even when that app is allowed; the orange dot by the clock
+/// stays. Show who is recording lifts the rule while capture runs.
 @MainActor
 final class CaptureMonitor {
     private var timer: Timer?

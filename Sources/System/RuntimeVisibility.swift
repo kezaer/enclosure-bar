@@ -10,7 +10,8 @@ import AppKit
 ///   Allowed apps elsewhere are hidden anyway, Enclosure Bar's own icon included,
 ///   so the rule is never applied while this app runs from elsewhere.
 /// - While the rule is active macOS also hides the indicator that names the app
-///   using the microphone or camera; see CaptureMonitor.
+///   using the microphone or camera, even an allowed one; the orange dot by the
+///   clock stays. See CaptureMonitor.
 @MainActor
 final class RuntimeVisibility {
     private let service = EBVisibility()

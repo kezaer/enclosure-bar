@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.18
+
+- Hidden apps stay hidden during calls. Show who is recording is now off by default: macOS still shows the orange dot by the clock while the microphone is on. Turn it on to bring hidden apps back while recording, so macOS can also name the app. macOS hides that name while any app is hidden, even the recording one.
+
 ## 1.0.17
 
 - Hiding or showing macOS's own items (Spotlight, Sound, Wi-Fi) no longer fails with "System Settings could not change the Menu Bar switch" when System Settings is slow to respond, as it can be right after an update.

@@ -213,7 +213,7 @@ private struct OptionsSection: View {
                     .onChange(of: preferences.showsStatusIcon) { model.statusIconChanged(shown: preferences.showsStatusIcon) }
             }
             OptionRow(title: "Show who is recording",
-                      detail: "Hidden apps return to the menu bar while a microphone or camera is in use, so macOS can show which app is recording") {
+                      detail: "macOS always shows an orange dot by the clock while the microphone is on. Turn this on to bring hidden apps back during calls, so macOS can also name the app") {
                 Toggle("Show who is recording", isOn: $preferences.revealsDuringCapture)
             }
             OptionRow(title: "Something not working?",

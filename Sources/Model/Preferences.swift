@@ -96,6 +96,6 @@ final class Preferences {
         let defaults = UserDefaults.standard
         showsStatusIcon = defaults.object(forKey: Self.showIconKey) as? Bool ?? true
         iconStyle = defaults.string(forKey: Self.iconStyleKey).flatMap(StatusIconStyle.init) ?? .middleDot
-        revealsDuringCapture = defaults.object(forKey: Self.captureKey) as? Bool ?? true
+        revealsDuringCapture = defaults.object(forKey: Self.captureKey) as? Bool ?? false
     }
 }

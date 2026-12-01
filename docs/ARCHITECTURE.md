@@ -16,7 +16,7 @@ The allow-list approach and its limits were measured and documented by [Hidden B
 
 - The allow-list is per app: an app with several icons hides or shows them together.
 - macOS only honors it for apps in /Applications or its subfolders (not ~/Applications). Elsewhere it hides allowed apps too, including Enclosure Bar's own icon and any other menu bar app running from outside /Applications, so the rule is never applied while the app runs from elsewhere (`Relocation.swift` offers to move it). Settings names other apps hidden this way; a hidden item leaves no trace in Accessibility, so it counts apps seen in the bar earlier and standalone menu-bar-only apps (`Enclosure.concealedOutsideApplications`).
-- While the rule is active macOS hides the indicator naming the app that uses the microphone or camera. `CaptureMonitor` lifts the rule while capture runs.
+- While the rule is active macOS hides the indicator naming the app that uses the microphone or camera, even when that app is allowed (measured on macOS 27.2.1); the orange dot by the clock stays. With Show who is recording on (off by default), `CaptureMonitor` lifts the rule while capture runs.
 - Hidden Bar reports that the clock stops opening Notification Center while the rule is active (their #410). Not worked around yet.
 
 ## Opening a hidden item
