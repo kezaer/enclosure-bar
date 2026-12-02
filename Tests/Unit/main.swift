@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 var failures = 0
 func expect(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
@@ -188,7 +189,46 @@ func savedStateTests() {
     expect(stored?["owned"] != nil && stored?["restoreOnQuit"] == nil, "stored key names unchanged")
 }
 
+/// Settings sizes itself from its content, so a layout change can widen the
+/// window or clip its bottom without any compile error. Hosts the window with
+/// the longest texts it shows and checks the size it picks fits what it draws.
+@MainActor
+func settingsLayoutTests() {
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+    let m = model(names.map { item($0) } + [item(clock)], hidden: Array(names.suffix(4)))
+    m.screenCaptureGranted = true
+    m.loginStatus = .enabled
+    m.showError("macOS hides ChatGPT Computer Use: apps outside Applications can’t show while Enclosure Bar hides apps.")
+    let controller = NSHostingController(rootView: SettingsView(model: m))
+    controller.sizingOptions = [.preferredContentSize]
+    let window = NSWindow(contentViewController: controller)
+    window.styleMask = [.titled, .closable]
+    window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+    window.orderFront(nil)
+    defer { window.close() }
+    for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+
+    let size = window.contentLayoutRect.size
+    expect(size.width <= 760, "Settings is too wide: \(size.width)pt. Long text should wrap, not widen the window")
+    // Measure what was drawn: the empty rows between the last content and the
+    // window's bottom edge. SwiftUI's own size queries share the window's mistake.
+    let view = controller.view
+    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return expect(false, "no bitmap") }
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    let background = bitmap.colorAt(x: 0, y: bitmap.pixelsHigh - 1)
+    func blank(_ y: Int) -> Bool {
+        stride(from: 0, to: bitmap.pixelsWide, by: 2).allSatisfy { x in
+            guard let c = bitmap.colorAt(x: x, y: y), let b = background else { return true }
+            return abs(c.brightnessComponent - b.brightnessComponent) < 0.02 && abs(c.alphaComponent - b.alphaComponent) < 0.02
+        }
+    }
+    let scale = CGFloat(bitmap.pixelsHigh) / view.bounds.height
+    let margin = CGFloat((0..<bitmap.pixelsHigh).reversed().prefix { blank($0) }.count) / scale
+    expect(margin >= 12, "Settings clips its bottom: only \(margin)pt below the last content")
+}
+
 await settingsTests()
+settingsLayoutTests()
 savedStateTests()
 permissionsTests()
 diagnosticsLogTests()

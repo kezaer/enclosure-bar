@@ -29,6 +29,8 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 1
 fi
 grep -q "^## $version\$" CHANGELOG.md || { echo "Add a '## $version' section to CHANGELOG.md first." >&2; exit 1; }
+# Includes the Settings layout check: too wide or clipped windows stop the release.
+Tests/run-unit-tests.sh
 
 plist="$bundle/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
