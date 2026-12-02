@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0
+
+No new behavior since 1.0.21. 1.1.0 rounds up what changed since 1.0.0:
+
+- Pause Enclosure Bar, in the menu bar icon's menu, brings every hidden item back until you resume.
+- Hidden apps stay hidden during calls. Turn on Show who is recording to bring them back while a microphone or camera records, so macOS can name the app.
+- Hidden apps sit at the left end of the menu bar, so when they come back the right side keeps the order you set.
+- A welcome window lists the permissions Enclosure Bar needs, a drag-to-install window sets it up in Applications, and Homebrew and disk image installs are available.
+- Settings → Copy Diagnostics copies a report to send with a bug report.
+- Settings and the welcome window are checked automatically before each release, so a window that grows too wide or cuts off its bottom can't ship again.
+
 ## 1.0.21
 
 - The bottom of the Settings window is no longer cut off. 1.0.20 sized the window before wrapping the longer option descriptions, which pushed the footer against its edge.
