@@ -94,14 +94,14 @@ let captureSize = NSSize(width: 40, height: 32)
 let glyphRect = NSRect(x: 10, y: 8, width: 20, height: 16)
 let capturePointWidth: CGFloat = 20
 
-func capture(background: NSColor, glyph: NSColor) -> Data {
-    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(captureSize.width), pixelsHigh: Int(captureSize.height),
+func capture(background: NSColor, glyph: NSColor, size: NSSize = captureSize, rect: NSRect = glyphRect) -> Data {
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    background.setFill(); NSRect(origin: .zero, size: captureSize).fill()
-    glyph.setFill(); glyphRect.fill()
+    background.setFill(); NSRect(origin: .zero, size: size).fill()
+    glyph.setFill(); rect.fill()
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
@@ -199,36 +199,91 @@ func settingsLayoutTests() {
     m.screenCaptureGranted = true
     m.loginStatus = .enabled
     m.showError("macOS hides ChatGPT Computer Use: apps outside Applications can’t show while Enclosure Bar hides apps.")
-    let controller = NSHostingController(rootView: SettingsView(model: m))
-    controller.sizingOptions = [.preferredContentSize]
-    let window = NSWindow(contentViewController: controller)
-    window.styleMask = [.titled, .closable]
+    // The content is 640pt wide with 15.5pt below the footer on macOS 27.2.
+    // Keep the 120pt width allowance and 12pt minimum to catch both past regressions.
+    checkWindowLayout(SettingsWindow.makeWindow(model: m), name: "Settings",
+                      width: 0...(UILayout.Settings.minWidth + 120), minBottomMargin: 12)
+}
+
+@MainActor
+func onboardingLayoutTests() {
+    // The long permission details wrap in all four states. On macOS 27.2 each
+    // is 520pt wide with a 24pt bottom margin. Allow 16pt and 4pt of slack.
+    for accessibility in [false, true] {
+        for screenCapture in [false, true] {
+            let model = PermissionsModel(accessibility: { accessibility }, screenCapture: { screenCapture })
+            let window = OnboardingWindow.makeWindow(model: model, onContinue: {})
+            checkWindowLayout(window, name: "Onboarding (accessibility: \(accessibility), screen capture: \(screenCapture))",
+                              width: 0...(UILayout.Onboarding.width + 16), minBottomMargin: UILayout.Onboarding.padding - 4)
+        }
+    }
+}
+
+@MainActor
+func pillLayoutTests() {
+    // Include four wide text glyphs among the twelve menu bar items to exercise
+    // the panel's natural width and its scrolling layout on a narrow display.
+    let groups = (0..<12).map { index in
+        let size = NSSize(width: index.isMultiple(of: 3) ? 122 : 24, height: 20)
+        let rect = NSRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1)
+        let snapshot = capture(background: .black, glyph: .white, size: size, rect: rect)
+        let glyph = Glyph(itemID: "item", label: "Menu bar status", snapshot: snapshot, pointWidth: size.width)
+        return Group(id: "pill-item-\(index)", name: "Menu Bar App \(index)", settingsNames: [], glyphs: [glyph])
+    }
+    let wideDisplay = NSRect(x: -10000, y: -10000, width: 1440, height: 900)
+    let narrowDisplay = NSRect(x: -10000, y: -10000, width: 800, height: 600)
+    let widthCap = narrowDisplay.width - 2 * UILayout.Pill.screenInset
+    let pill = PillPanel(open: { _ in }, openSettings: {})
+    pill.update(groups: groups)
+
+    // On macOS 27.2 the natural width is 991pt and the capped width is 760pt.
+    // Both have 21pt below the bitmap content. Allow 19pt above the natural
+    // width, 1pt of rounding below the cap, and 3pt below the measured margin.
+    checkWindowLayout(pill.layout(in: wideDisplay), name: "Pill",
+                      width: (widthCap + 1)...1010, minBottomMargin: 18)
+    checkWindowLayout(pill.layout(in: narrowDisplay), name: "Scrolling pill",
+                      width: (widthCap - 1)...widthCap, minBottomMargin: 18)
+}
+
+@MainActor
+func checkWindowLayout(_ window: NSWindow, name: String, width: ClosedRange<CGFloat>, minBottomMargin: CGFloat) {
     window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
     window.orderFront(nil)
     defer { window.close() }
     for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
 
-    let size = window.contentLayoutRect.size
-    expect(size.width <= 760, "Settings is too wide: \(size.width)pt. Long text should wrap, not widen the window")
+    let actualWidth = window.contentLayoutRect.width
+    expect(width.contains(actualWidth), "\(name) width is \(actualWidth)pt, expected \(width)pt")
+    guard let view = window.contentView, let margin = drawnBottomMargin(in: view) else {
+        return expect(false, "\(name) has no drawn content to measure")
+    }
+    expect(margin >= minBottomMargin, "\(name) clips its bottom: only \(margin)pt below the last content")
+}
+
+@MainActor
+func drawnBottomMargin(in view: NSView) -> CGFloat? {
     // Measure what was drawn: the empty rows between the last content and the
     // window's bottom edge. SwiftUI's own size queries share the window's mistake.
-    let view = controller.view
-    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return expect(false, "no bitmap") }
+    guard !view.bounds.isEmpty, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
     view.cacheDisplay(in: view.bounds, to: bitmap)
-    let background = bitmap.colorAt(x: 0, y: bitmap.pixelsHigh - 1)
+    guard let background = bitmap.colorAt(x: 0, y: bitmap.pixelsHigh - 1) else { return nil }
     func blank(_ y: Int) -> Bool {
         stride(from: 0, to: bitmap.pixelsWide, by: 2).allSatisfy { x in
-            guard let c = bitmap.colorAt(x: x, y: y), let b = background else { return true }
-            return abs(c.brightnessComponent - b.brightnessComponent) < 0.02 && abs(c.alphaComponent - b.alphaComponent) < 0.02
+            guard let c = bitmap.colorAt(x: x, y: y) else { return true }
+            return abs(c.brightnessComponent - background.brightnessComponent) < 0.02
+                && abs(c.alphaComponent - background.alphaComponent) < 0.02
         }
     }
+    let blankRows = (0..<bitmap.pixelsHigh).reversed().prefix { blank($0) }.count
+    guard blankRows < bitmap.pixelsHigh else { return nil }
     let scale = CGFloat(bitmap.pixelsHigh) / view.bounds.height
-    let margin = CGFloat((0..<bitmap.pixelsHigh).reversed().prefix { blank($0) }.count) / scale
-    expect(margin >= 12, "Settings clips its bottom: only \(margin)pt below the last content")
+    return CGFloat(blankRows) / scale
 }
 
 await settingsTests()
 settingsLayoutTests()
+onboardingLayoutTests()
+pillLayoutTests()
 savedStateTests()
 permissionsTests()
 diagnosticsLogTests()

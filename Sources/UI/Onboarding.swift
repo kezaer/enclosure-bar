@@ -52,12 +52,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let controller = NSHostingController(rootView: OnboardingView(model: model) { [weak self] in self?.finish() })
-        controller.sizingOptions = [.preferredContentSize]
-        let window = NSWindow(contentViewController: controller)
-        window.title = "Welcome to Enclosure Bar"
-        window.styleMask = [.titled, .closable]
-        window.isReleasedWhenClosed = false
+        let window = Self.makeWindow(model: model) { [weak self] in self?.finish() }
         window.delegate = self
         window.centerOnActiveScreen()
         self.window = window
@@ -72,6 +67,16 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         DockPresence.show(for: self)
         EBActivateApp()
         window.makeKeyAndOrderFront(nil)
+    }
+
+    static func makeWindow(model: PermissionsModel, onContinue: @escaping () -> Void) -> NSWindow {
+        let controller = NSHostingController(rootView: OnboardingView(model: model, onContinue: onContinue))
+        controller.sizingOptions = [.preferredContentSize]
+        let window = NSWindow(contentViewController: controller)
+        window.title = "Welcome to Enclosure Bar"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        return window
     }
 
     private func finish() {
@@ -120,7 +125,7 @@ private struct OnboardingView: View {
                     detail: "Required. Lets Enclosure Bar read, hide and arrange menu bar items. In System Settings, turn on Enclosure Bar under Privacy & Security → Device Control and Data Access.",
                     granted: model.accessibility,
                     action: model.requestAccessibility)
-                Divider().padding(.leading, 44)
+                Divider().padding(.leading, UILayout.Onboarding.permissionDividerInset)
                 PermissionRow(
                     symbol: "rectangle.dashed.badge.record",
                     title: "Screen Recording",
@@ -141,8 +146,8 @@ private struct OnboardingView: View {
                     .disabled(!model.accessibility)
             }
         }
-        .padding(24)
-        .frame(width: 520)
+        .padding(UILayout.Onboarding.padding)
+        .frame(width: UILayout.Onboarding.width)
     }
 }
 
@@ -154,11 +159,11 @@ private struct PermissionRow: View {
     let action: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: UILayout.Onboarding.permissionColumnSpacing) {
             Image(systemName: symbol)
                 .font(.title3)
                 .foregroundStyle(.tint)
-                .frame(width: 30)
+                .frame(width: UILayout.Onboarding.permissionIconWidth)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.headline)

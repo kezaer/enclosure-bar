@@ -21,7 +21,6 @@ final class PillPanel {
     private let model = PillModel()
     private let panel: Panel
     private let host: NSHostingView<PillView>
-    private static let shadowRoom: CGFloat = 18
 
     var isVisible: Bool { panel.isVisible }
 
@@ -34,12 +33,12 @@ final class PillPanel {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        host = FirstClickHostingView(rootView: PillView(model: model, margin: Self.shadowRoom, open: open, openSettings: openSettings))
+        host = FirstClickHostingView(rootView: PillView(model: model, open: open, openSettings: openSettings))
         panel.contentView = host
         panel.onCancel = { [weak panel] in panel?.orderOut(nil) }
     }
 
-    private func update(groups: [Group]) {
+    func update(groups: [Group]) {
         model.entries = groups.flatMap { group in
             group.glyphs.indices.map { index in
                 let glyph = group.glyphs[index]
@@ -50,12 +49,8 @@ final class PillPanel {
         }
     }
 
-    func show(groups: [Group], on display: NSScreen? = nil) {
-        update(groups: groups)
-        let mouse = NSEvent.mouseLocation
-        guard let screen = display ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
-        let area = screen.visibleFrame
-        let maxWidth = area.width - 40
+    func layout(in area: NSRect) -> NSPanel {
+        let maxWidth = area.width - 2 * UILayout.Pill.screenInset
 
         model.scrolls = false
         host.layoutSubtreeIfNeeded()
@@ -65,10 +60,18 @@ final class PillPanel {
             size.width = maxWidth
         }
         let frame = NSRect(x: (area.midX - size.width / 2).rounded(),
-                           y: area.maxY - size.height + Self.shadowRoom - 6,
+                           y: area.maxY - size.height + UILayout.Pill.shadowRoom - 6,
                            width: size.width, height: size.height)
-        let wasVisible = panel.isVisible
         panel.setFrame(frame, display: true)
+        return panel
+    }
+
+    func show(groups: [Group], on display: NSScreen? = nil) {
+        update(groups: groups)
+        let mouse = NSEvent.mouseLocation
+        guard let screen = display ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        let wasVisible = panel.isVisible
+        let panel = layout(in: screen.visibleFrame)
         guard !wasVisible else { return }
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
@@ -107,7 +110,6 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
 
 struct PillView: View {
     let model: PillModel
-    let margin: CGFloat
     let open: (PillEntry) -> Void
     let openSettings: () -> Void
 
@@ -121,7 +123,7 @@ struct PillView: View {
         }
         .glassEffect(.regular, in: .capsule)
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-        .padding(margin)
+        .padding(UILayout.Pill.shadowRoom)
     }
 
     private var content: some View {
@@ -153,7 +155,7 @@ private struct PillButton<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label
-                .frame(minWidth: 18, minHeight: 18)
+                .frame(minWidth: IconRenderer.maxHeight, minHeight: IconRenderer.maxHeight)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 6)
                 .contentShape(Capsule())

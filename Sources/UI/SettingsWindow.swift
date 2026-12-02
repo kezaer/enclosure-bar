@@ -10,14 +10,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
              apply: (SettingsChoice) async throws -> [String],
              reload: () async throws -> SettingsContents,
              diagnostics: @escaping () async -> String) async throws {
-        let window = makeWindow()
+        let window = Self.makeWindow(model: model)
+        window.delegate = self
         self.window = window
         model.onDone = { [weak self, weak window] in
             window?.orderOut(nil)
             if let self { DockPresence.hide(for: self) }
         }
         model.makeDiagnostics = diagnostics
-        model.maxWidth = max(640, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
+        model.maxWidth = max(UILayout.Settings.minWidth, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
         model.refreshPermissions()
         model.load(contents)
         window.centerOnActiveScreen()
@@ -74,14 +75,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func makeWindow() -> NSWindow {
+    static func makeWindow(model: SettingsModel) -> NSWindow {
         let controller = NSHostingController(rootView: SettingsView(model: model))
         controller.sizingOptions = [.preferredContentSize]
         let window = NSWindow(contentViewController: controller)
         window.title = "Enclosure Bar"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        window.delegate = self
         return window
     }
 

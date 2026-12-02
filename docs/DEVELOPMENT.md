@@ -16,7 +16,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for how hiding works.
 
 ## Tests
 
-- `Tests/run-unit-tests.sh` — fast logic tests (Settings row moves, drag insertion, icon cleanup), plus a Settings layout check: it opens the window with its longest texts and fails if the window gets too wide or its bottom gets clipped. No permissions needed; nothing in the menu bar changes. `release.sh` runs these first.
+- `Tests/run-unit-tests.sh` — fast logic tests for Settings row moves, drag insertion, and icon cleanup. Off-screen checks measure width and bottom clearance for Settings and Onboarding with long text and for the pill in its natural and scrolling layouts. No permissions are needed, and the menu bar stays untouched. `release.sh` runs these first.
 - `Tests/run-ax-tests.sh` — end-to-end tests of the installed app, driven only through Accessibility. Settings is moved to another desktop so the run stays out of your way. It covers reordering, hiding and showing, icon options, and that quitting restores hidden items, and it puts everything back afterwards. Pass the managed space id of another desktop (see `defaults read com.apple.spaces`):
 
   ```sh

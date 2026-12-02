@@ -13,18 +13,18 @@ struct SettingsView: View {
                         title: "Enclosure Bar", subtitle: "Click an empty spot in the menu bar or press ⌥Space",
                         symbol: "capsule.on.rectangle")
             }
-            .padding(20)
+            .padding(UILayout.Settings.horizontalPadding)
 
             Divider()
             OptionsSection(model: model)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+                .padding(.horizontal, UILayout.Settings.horizontalPadding)
+                .padding(.vertical, UILayout.Settings.sectionVerticalPadding)
             Divider()
             Footer(model: model)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+                .padding(.horizontal, UILayout.Settings.horizontalPadding)
+                .padding(.vertical, UILayout.Settings.sectionVerticalPadding)
         }
-        .frame(minWidth: 640, maxWidth: model.maxWidth)
+        .frame(minWidth: UILayout.Settings.minWidth, maxWidth: model.maxWidth)
         .fixedSize(horizontal: true, vertical: false)
         .coordinateSpace(.settings)
         .overlay(alignment: .topLeading) { DragOverlay(model: model) }
@@ -56,12 +56,12 @@ private struct RowCard: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
 
-            FlowLayout(spacing: 6) {
+            FlowLayout {
                 ForEach(ids, id: \.self) { id in
                     if let item = model.item(id) { Tile(model: model, item: item) }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: UILayout.Settings.tileHeight, alignment: .topLeading)
             .overlay {
                 if ids.isEmpty {
                     Text(row == .hidden ? "Drag items here to tuck them away" : "Drag items here to show them")
@@ -71,11 +71,11 @@ private struct RowCard: View {
             }
             .padding(10)
             .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: UILayout.Settings.cardCornerRadius, style: .continuous)
                     .fill(Color.primary.opacity(isTarget ? 0.07 : 0.04))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: UILayout.Settings.cardCornerRadius, style: .continuous)
                     .strokeBorder(isTarget ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: 1)
             }
             .opacity(model.isPaused ? 0.5 : 1)
@@ -135,17 +135,17 @@ private struct TileLabel: View {
     var body: some View {
         MenuIcon(image: icon, maxHeight: 16, maxWidth: 96)
             .padding(.horizontal, 10)
-            .frame(minWidth: 38, minHeight: 32)
+            .frame(minWidth: 38, minHeight: UILayout.Settings.tileHeight)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: UILayout.Settings.tileCornerRadius, style: .continuous)
                     .fill(Color(nsColor: .controlBackgroundColor).opacity(highlighted ? 1 : 0.85))
                     .shadow(color: .black.opacity(0.08), radius: 0.5, y: 0.5)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: UILayout.Settings.tileCornerRadius, style: .continuous)
                     .strokeBorder(highlighted ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.1), lineWidth: 1)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(RoundedRectangle(cornerRadius: UILayout.Settings.tileCornerRadius))
     }
 }
 
@@ -253,9 +253,9 @@ private struct OptionRow<Accessory: View>: View {
             }
             // A fixed width lets long details wrap instead of widening the window,
             // and gives the window's size the wrapped height.
-            .frame(width: 372, alignment: .leading)
+            .frame(width: UILayout.Settings.optionTextWidth, alignment: .leading)
             Spacer()
-            HStack(spacing: 8) { accessory }
+            HStack(spacing: UILayout.Settings.controlSpacing) { accessory }
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .labelsHidden()
@@ -267,7 +267,7 @@ private struct Footer: View {
     let model: SettingsModel
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: UILayout.Settings.controlSpacing) {
             if let error = model.error {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 Text(error)
