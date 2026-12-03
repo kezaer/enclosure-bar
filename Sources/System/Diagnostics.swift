@@ -29,7 +29,7 @@ enum Diagnostics {
         add("Permissions: Accessibility \(yes(Permissions.accessibility)), Screen Recording \(yes(Permissions.screenCapture)), post events \(yes(CGPreflightPostEventAccess()))")
         add("Allow-list hiding: supported \(yes(RuntimeVisibility.isSupported)), hiding \(runtimeHidden.isEmpty ? "nothing" : runtimeHidden.joined(separator: ", "))")
         add("Hidden in Enclosure Bar: \(hidden.isEmpty ? "nothing" : hidden.joined(separator: ", "))")
-        let recording = CaptureMonitor.appsRecordingAudio()
+        let recording = CaptureMonitor.appsRecordingAudio().map { CaptureMonitor.ignored.contains($0) ? "\($0) (ignored)" : $0 }
         add("Recording: microphone \(recording.isEmpty ? "not in use" : "used by " + recording.joined(separator: ", ")), camera \(CaptureMonitor.cameraInUse() ? "in use" : "not in use"); hiding lifted for recording \(yes(liftedForRecording))")
 
         add()

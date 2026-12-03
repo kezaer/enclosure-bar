@@ -9,12 +9,16 @@ import CoreMediaIO
 final class CaptureMonitor {
     private var timer: Timer?
     private(set) var isCapturing = false
+    /// Polls in a row that disagreed with `isCapturing`. Some apps open and close
+    /// the microphone every few seconds; hiding follows only a change that lasts.
+    private var disagreements = 0
     var onChange: (Bool) -> Void = { _ in }
 
     func setRunning(_ running: Bool) {
         guard running != (timer != nil) else { return }
         timer?.invalidate()
         timer = nil
+        disagreements = 0
         guard running else { isCapturing = false; return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
@@ -23,11 +27,18 @@ final class CaptureMonitor {
     }
 
     private func poll() {
-        let capturing = !Self.appsRecordingAudio().isEmpty || Self.cameraInUse()
-        guard capturing != isCapturing else { return }
+        let capturing = !Self.appsRecordingAudio().filter { !Self.ignored.contains($0) }.isEmpty || Self.cameraInUse()
+        guard capturing != isCapturing else { disagreements = 0; return }
+        disagreements += 1
+        guard disagreements >= 3 else { return }
+        disagreements = 0
         isCapturing = capturing
         onChange(capturing)
     }
+
+    /// macOS's own listeners, which read the microphone without the recording
+    /// indicator naming them: Siri's speech detection runs during media playback.
+    nonisolated static let ignored: Set<String> = ["com.apple.CoreSpeech"]
 
     /// Apps reading microphone input, as macOS's recording indicator counts them.
     /// A device can report itself running while nothing records: an app that

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2
+
+- Show who is recording no longer brings hidden apps back while you play music or video. macOS's Siri listener reads the microphone then, without macOS naming it as recording, and Enclosure Bar counted it. With the bar this full, the returning apps overflowed behind macOS's own « button.
+- Hidden apps come back only once a recording has lasted a few seconds, and hide again a few seconds after it stops, instead of flickering when an app opens the microphone briefly.
+
 ## 1.1.1
 
 - Enclosure Bar waits longer for a slow System Settings before showing "Couldn’t read the switches in System Settings → Menu Bar", as it can be on a new Mac.
