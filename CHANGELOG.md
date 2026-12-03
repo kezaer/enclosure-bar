@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Enclosure Bar waits longer for a slow System Settings before showing "Couldn’t read the switches in System Settings → Menu Bar", as it can be on a new Mac.
+- When that message does appear, Copy Diagnostics now includes what System Settings showed at the time, so the cause can be found.
+
 ## 1.1.0
 
 No new behavior since 1.0.21. 1.1.0 rounds up what changed since 1.0.0:

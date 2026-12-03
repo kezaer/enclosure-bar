@@ -57,6 +57,36 @@ enum MenuSettings {
         return windows.lazy.compactMap { visit($0, depth: 0) }.first
     }
 
+    /// What System Settings showed when the Menu Bar pane couldn't be found,
+    /// for Copy Diagnostics: its windows and the outline of their contents.
+    private static func describe() -> String {
+        guard let app else { return "System Settings is not running." }
+        var windows: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier), "AXWindows" as CFString, &windows)
+        let list = windows as? [AXUIElement] ?? []
+        var lines = ["System Settings pid \(app.processIdentifier), hidden \(app.isHidden), AXWindows \(result.rawValue), \(list.count) window(s)"]
+        var budget = 80
+        func outline(_ element: AXUIElement, depth: Int) {
+            guard depth < 10, budget > 0 else { return }
+            budget -= 1
+            let id = AX.string(element, "AXIdentifier"), title = AX.string(element, "AXTitle")
+            let kids = AX.children(element)
+            lines.append(String(repeating: " ", count: depth * 2) + "\(AX.role(element))" + (id.isEmpty ? "" : " id=\(id)")
+                + (title.isEmpty ? "" : " “\(title.prefix(40))”") + " (\(kids.count))")
+            // The sidebar lists every pane (and the account's name); the pane's
+            // switches and text are its contents. Their containers are enough.
+            guard AX.role(element) != "AXOutline" else { return }
+            for child in kids where !["AXCheckBox", "AXStaticText", "AXImage"].contains(AX.role(child)) {
+                outline(child, depth: depth + 1)
+            }
+        }
+        for window in list {
+            lines.append("window “\(AX.string(window, "AXTitle"))” minimized \(AX.attribute(window, "AXMinimized") as? Bool ?? false) frame \(AX.frame(window))")
+            outline(window, depth: 1)
+        }
+        return lines.joined(separator: "\n  ")
+    }
+
     private static func openSidebarPane() {
         func button(in element: AXUIElement, depth: Int) -> AXUIElement? {
             guard depth < 12 else { return nil }
@@ -77,13 +107,15 @@ enum MenuSettings {
         config.hides = app == nil
         _ = try await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
         // System Settings can be slow or busy (for example while the user grants a
-        // permission in it): click its sidebar entry, then ask for the pane again.
-        for attempt in 0..<48 {
+        // permission in it, or on a new Mac still indexing): click its sidebar
+        // entry, then ask for the pane again. Gives up after about 15 seconds.
+        for attempt in 0..<100 {
             if let index = read() { return index }
-            if attempt == 4 { openSidebarPane() }
-            if attempt == 24 { _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config) }
+            if attempt == 4 || attempt == 50 { openSidebarPane() }
+            if attempt == 24 || attempt == 70 { _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config) }
             try await Task.sleep(for: .milliseconds(150))
         }
+        Diagnostics.log("Menu Bar pane not found. \(describe())")
         throw BarError("Couldn’t read the switches in System Settings → Menu Bar. Open that pane and try again.")
     }
 
