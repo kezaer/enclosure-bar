@@ -36,6 +36,18 @@ enum MenuBarOrder {
         AX.isButton(of: AX.pid(slot.item.element), centeredIn: slot.rect)
     }
 
+    /// The app whose overlay (a notch app's window, say) sits over an unreachable
+    /// slot. Not the macOS menu bar itself (the « button) and not another menu
+    /// bar item, which only means the slot is stale or in the overflow.
+    private static func coveringApp(of slot: BarSlot) -> NSRunningApplication? {
+        guard let hit = AX.hitTest(CGPoint(x: slot.rect.midX, y: slot.rect.midY)),
+              AX.role(hit) != "AXMenuBarItem" else { return nil }
+        let pid = AX.pid(hit)
+        guard pid != AX.pid(slot.item.element), let app = NSRunningApplication(processIdentifier: pid),
+              app.bundleIdentifier != Inventory.agentID else { return nil }
+        return app
+    }
+
     private static func drag(_ source: BarSlot, beside anchor: BarSlot, after: Bool) -> Bool {
         guard isReachable(source), isReachable(anchor) else {
             Diagnostics.log("  can’t drag \(source.id) beside \(anchor.id): reachable \(isReachable(source))/\(isReachable(anchor))")
@@ -82,6 +94,10 @@ enum MenuBarOrder {
         let pending = moved.intersection(shown)
         Diagnostics.log("Reorder \(pending.sorted()) within \(shown)")
         var placed = Set(shown).subtracting(pending)
+        // Items in macOS's « overflow are off screen until it is expanded.
+        var expandedOverflow = false
+        var triedOverflow = false
+        defer { if expandedOverflow { Overflow.collapse() } }
         for (index, id) in shown.enumerated() where pending.contains(id) {
             let left = shown[..<index].last(where: placed.contains)
             let right = shown[(index + 1)...].first(where: placed.contains)
@@ -91,10 +107,17 @@ enum MenuBarOrder {
             for attempt in 0..<18 where !confirmed {
                 if attempt > 0 { Thread.sleep(forTimeInterval: 0.09) }
                 for layout in try slotsPerDisplay() {
-                    guard let source = layout.first(where: { $0.id == id }), isReachable(source) else { continue }
+                    guard let source = layout.first(where: { $0.id == id }) else { continue }
                     let leftSlot = left.flatMap { key in layout.first { $0.id == key } }
                     let rightSlot = right.flatMap { key in layout.first { $0.id == key } }
                     guard left == nil || leftSlot != nil, right == nil || rightSlot != nil else { continue }
+                    // Wait a moment first: a restored item can be briefly unreachable while it settles.
+                    if !triedOverflow, attempt >= 3, !([source] + [leftSlot, rightSlot].compactMap { $0 }).allSatisfy(isReachable) {
+                        triedOverflow = true
+                        expandedOverflow = Overflow.expand()
+                        if expandedOverflow { break }
+                    }
+                    guard isReachable(source) else { continue }
                     let tooFarLeft = leftSlot.map { source.rect.midX <= $0.rect.midX } ?? false
                     let tooFarRight = rightSlot.map { source.rect.midX >= $0.rect.midX } ?? false
                     if !tooFarLeft && !tooFarRight { confirmed = true; break }
@@ -107,9 +130,19 @@ enum MenuBarOrder {
                 }
             }
             guard confirmed else {
-                let seen = (try? slotsPerDisplay().map { $0.map { "\($0.id)@\(Int($0.rect.midX))" } }) ?? []
+                let bars = (try? slotsPerDisplay()) ?? []
+                let seen = bars.map { $0.map { "\($0.id)@\(Int($0.rect.midX))" } }
                 Diagnostics.log("  \(id) not placed between \(left ?? "start") and \(right ?? "end") after \(dragCount) drag(s); bars: \(seen)")
-                throw BarError("macOS couldn’t place \(names[id] ?? id) there. The rows now show its current position.")
+                let name = names[id] ?? id
+                let involved = [id, left, right].compactMap { $0 }
+                for slot in bars.joined() where involved.contains(slot.id) && !isReachable(slot) {
+                    guard let app = coveringApp(of: slot) else { continue }
+                    let appName = app.localizedName ?? app.bundleIdentifier ?? "Another app"
+                    Diagnostics.log("  \(slot.id) is covered by \(appName) (pid \(app.processIdentifier), \(app.bundleIdentifier ?? "no bundle ID"))")
+                    let covered = names[slot.id] ?? slot.id
+                    throw BarError("\(appName) covers \(covered) in the menu bar, so macOS couldn’t place \(name) there. Collapse or move \(appName) and try again.")
+                }
+                throw BarError("macOS couldn’t place \(name) there. The rows now show its current position.")
             }
             placed.insert(id)
         }
@@ -120,5 +153,38 @@ enum MenuBarOrder {
         }
         Diagnostics.log("  menu bar order now \(order)")
         return order
+    }
+}
+
+/// macOS's « button, which shows the menu bar items that don't fit beside the notch.
+enum Overflow {
+    static let collapsedID = "menu-bar-overflow-indicator"
+    static let expandedID = "menu-bar-overflow-indicator-expanded"
+
+    private static func indicator() -> AXUIElement? {
+        guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first,
+              let bar = AX.element(AXUIElementCreateApplication(agent.processIdentifier), "AXExtrasMenuBar") else { return nil }
+        return AX.children(bar).first { AX.string($0, "AXIdentifier").hasPrefix(collapsedID) }
+    }
+
+    /// Expands the overflow if it is collapsed. True once it shows expanded.
+    static func expand() -> Bool {
+        guard let button = indicator(), AX.string(button, "AXIdentifier") == collapsedID else { return false }
+        Diagnostics.log("  expanding the menu bar overflow: \(AX.press(button).rawValue)")
+        for _ in 0..<10 {
+            Thread.sleep(forTimeInterval: 0.1)
+            if let button = indicator(), AX.string(button, "AXIdentifier") == expandedID {
+                // Let the bar finish laying out the items it brought back.
+                Thread.sleep(forTimeInterval: 0.35)
+                return true
+            }
+        }
+        Diagnostics.log("  the menu bar overflow didn’t expand")
+        return false
+    }
+
+    static func collapse() {
+        guard let button = indicator(), AX.string(button, "AXIdentifier") == expandedID else { return }
+        Diagnostics.log("  collapsing the menu bar overflow: \(AX.press(button).rawValue)")
     }
 }

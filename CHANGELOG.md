@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3
+
+- Moving an item in Settings now works when it sits in macOS's overflow, behind the « button next to the notch. Enclosure Bar briefly shows the overflow, moves the item and closes the overflow again, instead of failing with "macOS couldn’t place … there".
+- If another app's window over the menu bar, such as a notch app, still keeps an item from moving, the message names that app.
+
 ## 1.1.2
 
 - Show who is recording no longer brings hidden apps back while you play music or video. macOS's Siri listener reads the microphone then, without macOS naming it as recording, and Enclosure Bar counted it. With the bar this full, the returning apps overflowed behind macOS's own « button.
