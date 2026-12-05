@@ -118,6 +118,26 @@ func iconTests() {
     let red = IconRenderer.icon(for: group, glyph: Glyph(itemID: "b", label: "b",
         snapshot: capture(background: .black, glyph: .red), pointWidth: capturePointWidth, isSettled: true))
     expect(!red.isTemplate, "colored icon keeps its colors")
+
+    // A capture of an app's menu title (1.1.7 saved "View" this way) runs into the edge.
+    let padded = capture(background: .black, glyph: .white)
+    let title = capture(background: .black, glyph: .white, rect: NSRect(x: 0, y: 8, width: 26, height: 16))
+    let chevron = capture(background: .darkGray, glyph: .white, rect: NSRect(x: 36, y: 10, width: 4, height: 12))
+    expect(!Bitmap.isCutOff(png: padded), "a padded icon is whole")
+    expect(Bitmap.isCutOff(png: title), "ink in the first column is cut off")
+    expect(Bitmap.isCutOff(png: chevron), "ink in the last column is cut off")
+
+    var state = SavedState()
+    state.groups = [Group(id: "a", name: "A", settingsNames: [], glyphs: [
+        Glyph(itemID: "#0", label: "A", snapshot: padded, pointWidth: capturePointWidth, isSettled: true),
+        Glyph(itemID: "#1", label: "A", snapshot: title, pointWidth: capturePointWidth, isSettled: true),
+    ])]
+    let (healed, cleared) = Store.clearingCutOffSnapshots(state)
+    expect(cleared == 1, "one cut-off snapshot cleared: \(cleared)")
+    expect(healed.groups[0].glyphs[0].snapshot == padded, "a whole snapshot is kept")
+    let reset = healed.groups[0].glyphs[1]
+    expect(reset.snapshot == nil && reset.needsCapture && reset.itemID == "#1", "a cut-off snapshot is cleared for recapture")
+    expect(healed.groups.map(\.id) == ["a"] && healed.restoreOnQuit == state.restoreOnQuit, "hidden set and order unchanged")
 }
 
 @MainActor

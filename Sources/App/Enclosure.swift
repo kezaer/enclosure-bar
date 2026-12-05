@@ -485,8 +485,11 @@ final class Enclosure {
         do {
             let item = try await reveal(group, glyph: glyph, in: index, launched: launched)
             let rect = await placeVisibly(item)
-            let refreshed = await Inventory.snapshot(item, afterPlacement: true, settledFrame: rect)
-            if refreshed.snapshot != nil, let i = store.state.index(of: group.id),
+            // In the expanded « overflow the item is drawn over the app's
+            // menus after its frame settles, so a capture there can show a
+            // menu title. Keep the saved icon instead.
+            let refreshed = expandedOverflow ? nil : await Inventory.snapshot(item, afterPlacement: true, settledFrame: rect)
+            if let refreshed, refreshed.snapshot != nil, let i = store.state.index(of: group.id),
                store.state.groups[i].glyphs.indices.contains(glyphIndex) {
                 store.state.groups[i].glyphs[glyphIndex] = glyph.withImage(of: refreshed)
                 onGlyphsChanged()

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.8
+
+- Fixes icons in Settings that showed part of an app's menu, like "View", or the « button after you opened apps from behind the « overflow. Enclosure Bar no longer saves an icon while the overflow is open, and repairs icons that were affected. Those show the app's icon until Enclosure Bar captures the real one again.
+- If System Settings can't be read, for example right after a macOS update, Enclosure Bar still hides your apps. It also restarts System Settings when it is stuck without a window.
+
 ## 1.1.7
 
 - Opening a hidden app that isn't running, such as 淘宝桌面版, now starts the app and opens its menu once its icon appears, instead of showing "… is not currently offering this menu bar item". Enclosure Bar also waits longer for slow apps to show their icon.

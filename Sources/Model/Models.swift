@@ -15,6 +15,9 @@ struct Glyph: Codable {
 
     var needsCapture: Bool { snapshot == nil || !isSettled }
 
+    /// Without its image, so it shows the app's icon until captured again.
+    var withoutImage: Glyph { Glyph(itemID: itemID, label: label, snapshot: nil, pointWidth: pointWidth) }
+
     func withImage(of other: Glyph) -> Glyph {
         Glyph(itemID: itemID, label: label, snapshot: other.snapshot, pointWidth: other.pointWidth, isSettled: other.isSettled)
     }
@@ -131,9 +134,30 @@ final class Store {
         set { defaults.set(newValue, forKey: Self.onboardedKey) }
     }
 
+    private static let healedKey = "ClearedCutOffSnapshots"
+
     init() {
         state = defaults.data(forKey: Self.stateKey)
             .flatMap { try? PropertyListDecoder().decode(SavedState.self, from: $0) } ?? SavedState()
+        if !defaults.bool(forKey: Self.healedKey) {
+            let (healed, cleared) = Self.clearingCutOffSnapshots(state)
+            if cleared > 0 { state = healed }
+            defaults.set(true, forKey: Self.healedKey)
+        }
+    }
+
+    /// 1.1.7 saved some icons while their item was drawn over an app's menus
+    /// behind the « overflow, so they show a piece of a menu title.
+    static func clearingCutOffSnapshots(_ state: SavedState) -> (SavedState, cleared: Int) {
+        var state = state, cleared = 0
+        for g in state.groups.indices {
+            for i in state.groups[g].glyphs.indices {
+                guard let png = state.groups[g].glyphs[i].snapshot, Bitmap.isCutOff(png: png) else { continue }
+                state.groups[g].glyphs[i] = state.groups[g].glyphs[i].withoutImage
+                cleared += 1
+            }
+        }
+        return (state, cleared)
     }
 
     private func save() {

@@ -194,7 +194,7 @@ enum Inventory {
             return AX.frame(hit).intersection(rect).width >= rect.width * 0.8
         }
         guard isVisible(), let image = try? await SCScreenshotManager.captureImage(in: rect),
-              AX.frame(item.element) == rect, isVisible() else { return fallback }
+              AX.frame(item.element) == rect, isVisible(), !Bitmap.isCutOff(image) else { return fallback }
         let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         return Glyph(itemID: item.itemID, label: item.label, snapshot: png, pointWidth: rect.width, isSettled: afterPlacement)
     }

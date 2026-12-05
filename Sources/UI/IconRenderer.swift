@@ -161,6 +161,22 @@ struct Bitmap {
         return opaque && Double(matching) / Double(border.count) >= 0.8 ? background : nil
     }
 
+    /// A status item's button pads its icon, so a capture with ink in its
+    /// first or last column shows something else, such as an app's menu
+    /// title or the « button.
+    func isCutOff() -> Bool {
+        guard let background = flatBorderColor() else { return false }
+        return [0, width - 1].contains { x in
+            (0..<height).contains { self[x, $0].unpremultipliedRGB.distance(to: background) > 0.3 }
+        }
+    }
+
+    static func isCutOff(_ image: CGImage) -> Bool { Bitmap(image)?.isCutOff() ?? false }
+
+    static func isCutOff(png: Data) -> Bool {
+        NSBitmapImageRep(data: png)?.cgImage.map { isCutOff($0) } ?? false
+    }
+
     func makeImage() -> CGImage? {
         var copy = pixels
         return copy.withUnsafeMutableBytes { buffer in
