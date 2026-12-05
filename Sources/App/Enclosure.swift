@@ -671,15 +671,14 @@ final class Enclosure {
         AXUIElementSetMessagingTimeout(item.element, 0.25)
         let outcome = await Task.detached(priority: .userInitiated) { AX.press(item.element) }.value
         // Native tracking menus can hold the AX reply until they close.
-        var opened = Set<UInt32>()
-        if outcome != .cannotComplete {
-            for _ in 0..<5 {
-                opened = await Self.windows(of: owners).subtracting(previous)
-                if !opened.isEmpty { break }
+        var opened = await Self.windows(of: owners).subtracting(previous)
+        if outcome == .success {
+            for _ in 0..<5 where opened.isEmpty {
                 try await Task.sleep(for: .milliseconds(50))
+                opened = await Self.windows(of: owners).subtracting(previous)
             }
         }
-        if outcome == .cannotComplete || !opened.isEmpty {
+        if !opened.isEmpty {
             Diagnostics.log("Open \(group.id): AXPress opened it (\(outcome.rawValue))")
             watchUntilClosed(owners: owners, previous: previous, opened: opened)
         } else {
