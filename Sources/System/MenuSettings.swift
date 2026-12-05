@@ -113,11 +113,26 @@ enum MenuSettings {
             if let index = await Task.detached(priority: .userInitiated, operation: { read() }).value { return index }
             if attempt == 4 || attempt == 50 { await Task.detached { openSidebarPane() }.value }
             if attempt == 24 || attempt == 70 { _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config) }
+            // After a macOS update System Settings can keep running with no
+            // window at all, and asking it for the pane again does nothing.
+            if attempt == 40, let stuck = app, windows.isEmpty {
+                Diagnostics.log("System Settings has no window; restarting it")
+                await restart(stuck)
+                _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
+            }
             try await Task.sleep(for: .milliseconds(150))
         }
         let detail = await Task.detached { describe() }.value
         Diagnostics.log("Menu Bar pane not found. \(detail)")
         throw BarError("Couldn’t read the switches in System Settings → Menu Bar. Open that pane and try again.")
+    }
+
+    @MainActor private static func restart(_ app: NSRunningApplication) async {
+        app.terminate()
+        for attempt in 0..<20 where !app.isTerminated {
+            if attempt == 10 { app.forceTerminate() }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
     }
 
     static func isOn(_ box: AXUIElement) throws -> Bool {

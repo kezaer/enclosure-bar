@@ -80,12 +80,20 @@ final class Enclosure {
     }
 
     func applySaved() async throws {
-        let index = try await switchesIfNeeded(for: store.state.groups)
-        try await splitWholeKilobatGroup(in: index)
-        try await migrateToRuntime(in: index)
+        // Apps are hidden even when System Settings can't be read: only the
+        // Apple items depend on its switches.
+        var index = SettingIndex.unread
+        var settingsError: Error?
+        do { index = try await switchesIfNeeded(for: store.state.groups) } catch { settingsError = error }
+        if settingsError == nil {
+            try await splitWholeKilobatGroup(in: index)
+            try await migrateToRuntime(in: index)
+        }
         for group in store.state.groups where group.hiding != .allowList || RuntimeVisibility.isAvailable {
+            if settingsError != nil && group.hiding == .systemSwitch { continue }
             try await hide(group, in: index)
         }
+        if let settingsError { throw settingsError }
     }
 
     /// Early versions hid Kilobat as one group; it is now one row per button.
