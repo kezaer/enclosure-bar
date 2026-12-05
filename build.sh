@@ -14,40 +14,80 @@ identity=${SIGN_IDENTITY:-${previous:--}}
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
 
-xcrun clang -fobjc-arc -O2 -c Sources/System/Visibility.m -o "$obj/visibility.o"
-swiftc -swift-version 5 -O \
+sources=$(find Sources -name '*.swift' | sort)
+if [ "${RELEASE:-}" = 1 ]; then
+    cache="$obj"
+    flags="-O"
+else
+    # swiftc uses the output map and build record to compile only affected files.
+    # A changed SDK, toolchain or bridging header gets fresh objects.
+    key=$({ swiftc -version 2>&1; xcrun --show-sdk-path; xcrun --show-sdk-build-version
+            cat Sources/System/Visibility.h Vendor/Sparkle/.version build.sh
+            echo "$sources"; } | shasum | cut -d' ' -f1)
+    cache=".build/dev/$key"
+    mkdir -p "$cache"
+    if [ ! -f "$cache/outputs.json" ]; then
+        awk -v cache="$cache" '
+            BEGIN { print "{" }
+            { stem=$0; sub(/\.swift$/, "", stem); gsub("/", "_", stem)
+              printf "\"%s\": {\"object\": \"%s/%s.o\", \"swift-dependencies\": \"%s/%s.swiftdeps\"},\n", $0, cache, stem, cache, stem }
+            END { printf "\"\": {\"swift-dependencies\": \"%s/master.swiftdeps\"}}\n", cache }
+        ' > "$obj/outputs.json" <<EOF
+$sources
+EOF
+        mv "$obj/outputs.json" "$cache/outputs.json"
+    fi
+    flags="-Onone -incremental -enable-batch-mode -j4 -output-file-map $cache/outputs.json"
+fi
+
+if [ ! -f "$cache/visibility.o" ] || [ Sources/System/Visibility.m -nt "$cache/visibility.o" ]; then
+    xcrun clang -fobjc-arc -O2 -c Sources/System/Visibility.m -o "$obj/visibility-new.o"
+    mv "$obj/visibility-new.o" "$cache/visibility.o"
+fi
+swiftc -swift-version 5 $flags \
     -import-objc-header Sources/System/Visibility.h \
     -F Vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-    $(find Sources -name '*.swift' | sort) "$obj/visibility.o" \
-    -o "$bundle/Contents/MacOS/enclosure-bar"
-
-# The app is not sandboxed, so Sparkle's XPC services are not needed.
-rm -rf "$bundle/Contents/Frameworks"
-mkdir -p "$bundle/Contents/Frameworks"
-ditto Vendor/Sparkle/Sparkle.framework "$bundle/Contents/Frameworks/Sparkle.framework"
-rm -rf "$bundle/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" \
-       "$bundle/Contents/Frameworks/Sparkle.framework/XPCServices"
+    $sources "$cache/visibility.o" -o "$cache/enclosure-bar"
+cp "$cache/enclosure-bar" "$obj/unsigned-binary"
+mv -f "$obj/unsigned-binary" "$bundle/Contents/MacOS/enclosure-bar"
 
 # Sparkle's MIT license must ship with the app.
 mkdir -p "$bundle/Contents/Resources"
 cp Vendor/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
 
-iconset="$obj/AppIcon.iconset"
-mkdir -p "$iconset"
-for size in 16 32 128 256 512; do
-    sips -z $size $size Assets/AppIcon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
-    sips -z $((size * 2)) $((size * 2)) Assets/AppIcon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$iconset" -o "$bundle/Contents/Resources/AppIcon.icns"
+if [ ! -f "$cache/AppIcon.icns" ] || [ Assets/AppIcon.png -nt "$cache/AppIcon.icns" ]; then
+    iconset="$obj/AppIcon.iconset"
+    mkdir -p "$iconset"
+    for size in 16 32 128 256 512; do
+        sips -z $size $size Assets/AppIcon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+        sips -z $((size * 2)) $((size * 2)) Assets/AppIcon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$iconset" -o "$obj/rendered.icns"
+    mv "$obj/rendered.icns" "$cache/AppIcon.icns"
+fi
+cp "$cache/AppIcon.icns" "$bundle/Contents/Resources/AppIcon.icns"
 
 # Hardened runtime is required for notarization. Release builds also need a
 # secure timestamp, which contacts Apple's timestamp server. Sign inside out.
 if [ "${RELEASE:-}" = 1 ]; then timestamp=--timestamp; else timestamp=--timestamp=none; fi
 sign() { codesign --force --options runtime --sign "$identity" $timestamp "$@"; }
-sparkle="$bundle/Contents/Frameworks/Sparkle.framework/Versions/B"
-sign "$sparkle/Autoupdate"
-sign "$sparkle/Updater.app"
-sign "$bundle/Contents/Frameworks/Sparkle.framework"
+# Sign the pinned framework once per development identity. Release builds
+# always use a fresh temporary directory and timestamp every nested signature.
+signKey=$(echo "$identity" | shasum | cut -d' ' -f1)
+framework="$cache/$signKey/Sparkle.framework"
+if [ ! -d "$framework" ]; then
+    staged="$obj/Sparkle.framework"
+    ditto Vendor/Sparkle/Sparkle.framework "$staged"
+    rm -rf "$staged/Versions/B/XPCServices" "$staged/XPCServices"
+    sign "$staged/Versions/B/Autoupdate"
+    sign "$staged/Versions/B/Updater.app"
+    sign "$staged"
+    mkdir -p "$cache/$signKey"
+    mv "$staged" "$framework"
+fi
+rm -rf "$bundle/Contents/Frameworks"
+mkdir -p "$bundle/Contents/Frameworks"
+ditto "$framework" "$bundle/Contents/Frameworks/Sparkle.framework"
 sign "$bundle"
 codesign --verify --strict --deep "$bundle"
 echo "Built $bundle"
