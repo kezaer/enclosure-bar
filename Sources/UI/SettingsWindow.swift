@@ -37,6 +37,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     var wantsPreviews: Bool { !model.isClosing && model.pending == 0 }
 
+    func appsChanged(launched: [String], quit: Bool) {
+        model.appsChanged(launched: launched, quit: quit)
+    }
+
     func refreshHiddenIcons(from groups: [Group]) {
         for group in groups {
             for glyph in group.glyphs where glyph.snapshot != nil {
@@ -81,16 +85,20 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     refreshIcons(contents)
                 } catch { model.showError(error.localizedDescription) }
 
-            case let .reloadRows(isSettled):
+            case let .reloadRows(quiet, attempts, isSettled):
                 guard !model.isClosing, model.pending == 0 else { continue }
-                model.isReloading = true
-                defer { model.isReloading = false }
+                if !quiet { model.isReloading = true }
+                defer { if !quiet { model.isReloading = false } }
                 do {
                     var contents = try await reload()
-                    for _ in 0..<20 where !isSettled(contents) {
-                        try await Task.sleep(for: .milliseconds(100))
+                    for _ in 0..<attempts where !isSettled(contents) {
+                        // A quiet wait for a launched app's item yields to the user's edits.
+                        if quiet && (model.pending > 0 || model.drag != nil || model.isClosing) { break }
+                        try await Task.sleep(for: .milliseconds(quiet ? 200 : 100))
                         contents = try await reload()
                     }
+                    // Don't pull rows out from under an edit or a drag started meanwhile.
+                    guard model.pending == 0, model.drag == nil else { continue }
                     model.load(contents)
                     refreshIcons(contents)
                 } catch {

@@ -58,10 +58,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         // (hidden) after launching while the rule is active.
         runningAppsObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.new, .old]) { [weak self] _, change in
             let launched = (change.newValue ?? []).compactMap(\.bundleIdentifier)
-            let changed = !launched.isEmpty || !(change.oldValue ?? []).isEmpty
+            let quit = !(change.oldValue ?? []).isEmpty
             Task { @MainActor in
-                guard let self, changed else { return }
-                self.runningAppsChanged(launched: launched)
+                guard let self, !launched.isEmpty || quit else { return }
+                self.runningAppsChanged(launched: launched, quit: quit)
             }
         }
         barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
@@ -282,8 +282,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         return false
     }
 
-    private func runningAppsChanged(launched: [String]) {
+    private func runningAppsChanged(launched: [String], quit: Bool) {
         for id in launched { enclosure.appLaunched(id) }
+        settings?.appsChanged(launched: launched, quit: quit)
         if !launched.isEmpty, pill.isVisible {
             enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true }
         }

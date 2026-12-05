@@ -44,8 +44,9 @@ final class SettingsModel {
     enum Event {
         case edit(generation: Int, SettingsChoice)
         case refreshPreviews
-        /// Reload until the menu bar shows the change `isSettled` checks for.
-        case reloadRows(isSettled: (SettingsContents) -> Bool)
+        /// Reload until the menu bar shows the change `isSettled` checks for,
+        /// at most `attempts` times. A quiet reload keeps the footer as it is.
+        case reloadRows(quiet: Bool = false, attempts: Int = 20, isSettled: (SettingsContents) -> Bool)
     }
 
     struct Drag {
@@ -244,6 +245,18 @@ final class SettingsModel {
         guard !isClosing else { return }
         let own = Bundle.main.bundleIdentifier
         events.continuation.yield(.reloadRows { contents in contents.items.contains { $0.groupID == own } == shown })
+    }
+
+    /// Apps launched or quit while the window is open add or remove their
+    /// menu bar items a moment later.
+    func appsChanged(launched: [String], quit: Bool) {
+        guard !isClosing, !items.isEmpty else { return }
+        let known = Set(items.values.map(\.groupID))
+        let new = Set(launched).subtracting(known)
+        guard !new.isEmpty || quit else { return }
+        events.continuation.yield(.reloadRows(quiet: true, attempts: new.isEmpty ? 0 : 25) { contents in
+            new.isEmpty || contents.items.contains { new.contains($0.groupID) }
+        })
     }
 
     func finish() {

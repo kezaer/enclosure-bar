@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5
+
+- Apps you launch or quit while Settings is open now appear in or leave the rows on their own, a moment after their icon shows up in the menu bar.
+
 ## 1.1.4
 
 - Settings opens immediately and shows your last rows while it reads the menu bar. Real icons fill in as they become available.
