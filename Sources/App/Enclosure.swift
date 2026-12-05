@@ -256,9 +256,10 @@ final class Enclosure {
     }
 
     func settingsContents(using cached: SettingIndex? = nil) async throws -> SettingsContents {
+        let start = ProcessInfo.processInfo.systemUptime
         async let inventory = Task.detached(priority: .userInitiated) {
             let live = try Inventory.inventoryIncludingConcealed()
-            return (live, MenuBarOrder.slots(in: live))
+            return (live, MenuBarOrder.slots(in: live), ProcessInfo.processInfo.systemUptime)
         }.value
 
         var index = cached ?? .unread
@@ -266,8 +267,12 @@ final class Enclosure {
         if cached == nil {
             do { index = try await MenuSettings.load() } catch { notice = error.localizedDescription }
         }
+        let loaded = ProcessInfo.processInfo.systemUptime
         try Task.checkCancellation()
-        let (live, slots) = try await inventory
+        let (live, slots, inventoried) = try await inventory
+        if cached == nil {
+            Diagnostics.log(String(format: "Settings read: System Settings %.2f s, menu bar %.2f s", loaded - start, inventoried - start))
+        }
 
         let placed = Set(slots.compactMap { NSRunningApplication(processIdentifier: AX.pid($0.item.element))?.bundleIdentifier })
         seenInBar.formUnion(placed)
