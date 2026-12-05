@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.9
+
+- The first time Settings opens after launch, its rows show a spinner and "Reading the menu bar…" until the items appear, instead of looking empty.
+
 ## 1.1.8
 
 - Fixes icons in Settings that showed part of an app's menu, like "View", or the « button after you opened apps from behind the « overflow. Enclosure Bar no longer saves an icon while the overflow is open, and repairs icons that were affected. Those show the app's icon until Enclosure Bar captures the real one again.

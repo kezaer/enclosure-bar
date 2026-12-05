@@ -40,13 +40,15 @@ private struct RowCard: View {
 
     private var ids: [String] { model.ids(in: row) }
     private var isTarget: Bool { model.drag?.target == row && model.drag?.refused == false }
+    /// The first open reads the whole menu bar before any tile can show.
+    private var isLoading: Bool { ids.isEmpty && model.isReloading }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true)
                 Text(title).font(.headline)
-                Text("\(ids.count)")
+                Text(isLoading ? "–" : "\(ids.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -63,7 +65,15 @@ private struct RowCard: View {
             }
             .frame(maxWidth: .infinity, minHeight: UILayout.Settings.tileHeight, alignment: .topLeading)
             .overlay {
-                if ids.isEmpty && !model.isReloading {
+                if isLoading {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Reading the menu bar…")
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
+                } else if ids.isEmpty {
                     Text(row == .hidden ? "Drag items here to tuck them away" : "Drag items here to show them")
                         .font(.callout)
                         .foregroundStyle(.tertiary)
