@@ -318,8 +318,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 enclosure.store.hasOnboarded = true
                 Diagnostics.duration("Settings live inventory ready", since: start)
                 defer {
-                    let display = window.cachedContents()
-                    cachedSettings = display
+                    cachedSettings = window.cachedContents()
+                    let display = window.cachedContents(copyIcons: true)
                     let prior = cacheWrite
                     cacheWrite = Task.detached(priority: .utility) {
                         await prior?.value

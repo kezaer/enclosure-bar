@@ -100,8 +100,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    func cachedContents() -> SettingsContents {
-        let rows = (model.shown + model.hidden).compactMap(model.item)
+    func cachedContents(copyIcons: Bool = false) -> SettingsContents {
+        let rows = (model.shown + model.hidden).compactMap { id -> SettingsItem? in
+            guard var item = model.item(id) else { return nil }
+            // The thumbnail writer draws these on a background thread.
+            if copyIcons { item.icon = item.icon.copy() as! NSImage }
+            return item
+        }
         var seen = Set<String>()
         let hidden = model.hidden.compactMap { model.item($0)?.groupID }.filter { seen.insert($0).inserted }
         return SettingsContents(items: rows, groups: [:], hiddenGroups: hidden, index: .unread)
