@@ -348,6 +348,22 @@ func drawnBottomMargin(in view: NSView) -> CGFloat? {
     return CGFloat(blankRows) / scale
 }
 
+func settleTests() {
+    var tracker = CaptureStability()
+    let pixels = Data([1, 2, 3]), changed = Data([3, 2, 1])
+    let rect = CGRect(x: 10, y: 1, width: 20, height: 20)
+    let moved = rect.offsetBy(dx: 30, dy: 0)
+    expect(!tracker.matches(pixels, at: rect, time: 0), "first capture needs corroboration")
+    expect(!tracker.matches(pixels, at: rect, time: 0.01), "same display frame is insufficient")
+    expect(!tracker.matches(pixels, at: moved, time: 0.05), "a moving button restarts confirmation")
+    expect(!tracker.matches(changed, at: moved, time: 0.10), "changed pixels restart confirmation")
+    expect(tracker.matches(changed, at: moved, time: 0.14), "stationary matching captures settle")
+    let poll = MenuBarPoll(timeout: 2, backoff: 80)
+    expect(poll.delay(elapsed: 0.29) == .milliseconds(12), "newly inserted items are polled promptly")
+    expect(poll.delay(elapsed: 0.31) == .milliseconds(80), "slow items use bounded polling")
+}
+
+settleTests()
 await settingsTests()
 cachedRowTests()
 settingsLayoutTests()

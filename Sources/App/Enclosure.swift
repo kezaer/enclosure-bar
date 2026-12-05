@@ -9,9 +9,11 @@ final class Enclosure {
     private var seenInBar = Set<String>()
 
     private var revealed: Group?
+    private var previewAfterClose: (groupID: String, index: Int, item: Item, rect: CGRect)?
     private var revealWatch: Task<Void, Never>?
     /// The « overflow was expanded to show the revealed item.
     private var expandedOverflow = false
+    private var neededOverflow = Set<String>()
     private var attemptedPreviews = Set<String>()
     private var fetchingPreviews = false
     private var visiblePreviews: [String: (element: AXUIElement, icon: NSImage, capturedAt: Double)] = [:]
@@ -39,6 +41,7 @@ final class Enclosure {
     }
 
     func hide(_ group: Group, in index: SettingIndex, capture: Bool = false) async throws {
+        defer { Inventory.invalidate() }
         if let key = Kilobat.key(for: group) {
             guard Kilobat.isOn(key) else {
                 if store.state.restoreOnQuit.contains(group.id) { return }
@@ -78,6 +81,7 @@ final class Enclosure {
     }
 
     func restore(_ group: Group, in index: SettingIndex, waitForPlacement: Bool = false) async throws {
+        defer { Inventory.invalidate() }
         if let key = Kilobat.key(for: group) {
             if waitForPlacement && !Kilobat.isOn(key) {
                 _ = try await Kilobat.setButton(key, shown: true)
@@ -151,6 +155,7 @@ final class Enclosure {
     }
 
     func restoreAll() async throws {
+        previewAfterClose = nil
         revealWatch?.cancel()
         revealWatch = nil
         revealed = nil
@@ -519,39 +524,59 @@ final class Enclosure {
     }
 
     /// `beforePress` runs once the item is on screen, just before its menu opens.
-    func open(groupID: String, glyphIndex: Int, beforePress: () -> Void = {}) async throws {
+    func open(groupID: String, glyphIndex: Int, clickedAt: TimeInterval = ProcessInfo.processInfo.systemUptime, beforePress: () -> Void = {}) async throws {
         guard let group = store.state.group(groupID), group.glyphs.indices.contains(glyphIndex) else { return }
         let glyph = group.glyphs[glyphIndex]
-        try await endReveal()
-        if group.hiding == .allowList, let result = await Task.detached(priority: .userInitiated, operation: { () -> AXError? in
-            guard let native = Inventory.nativeMenu(for: group, glyph: glyph) else { return nil }
-            AXUIElementSetMessagingTimeout(native, 0.25)
-            return AX.press(native)
-        }).value {
+        let native = group.hiding == .allowList ? await Task.detached(priority: .userInitiated) {
+            Inventory.nativeMenu(for: group, glyph: glyph)
+        }.value : nil
+        var exchangedRules = false
+        if let prior = revealed, native == nil, !expandedOverflow,
+           prior.id != group.id, prior.hiding == .allowList, group.hiding == .allowList,
+           !NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty {
+            // Both operations replace the same assertion. One update hides the
+            // previous app and reveals the next without two competing writers.
+            try await runtime.setExcluded(runtime.excluded.union([prior.id]).subtracting([group.id]))
+            revealWatch?.cancel()
+            revealWatch = nil
+            Inventory.invalidate()
+            previewAfterClose = nil
+            revealed = group
+            exchangedRules = true
+        } else {
+            try await endReveal()
+        }
+        if let native {
+            let observer = await startAppearanceTrace(group: group, owners: [AX.pid(native)], clickedAt: clickedAt)
+            let result = await Task.detached(priority: .userInitiated) {
+                AXUIElementSetMessagingTimeout(native, 0.25)
+                return AX.press(native)
+            }.value
             Diagnostics.log("Open \(group.id): pressed its status menu (\(result.rawValue))")
             if result == .success || result == .cannotComplete { return }
+            observer?.cancel()
         }
-        let launched = group.hiding == .allowList ? try await launchIfNeeded(group) : false
+        let launched = !exchangedRules && group.hiding == .allowList ? try await launchIfNeeded(group) : false
         let loading = ProcessInfo.processInfo.systemUptime
         let index = try await switchesIfNeeded(for: [group])
         if group.hiding == .systemSwitch { Diagnostics.log("Open \(group.id): System Settings read in \(Self.elapsed(since: loading))") }
         revealed = group
         do {
             let item = try await reveal(group, glyph: glyph, in: index, launched: launched)
-            let placement = await Self.placeVisibly(item, capturing: glyph.needsCapture)
+            let overflowKey = group.id + "|" + glyph.itemID
+            let placementStart = ProcessInfo.processInfo.systemUptime
+            let placement = await Self.placeVisibly(item, previouslyOverflowed: neededOverflow.contains(overflowKey))
+            Diagnostics.duration("Open " + group.id + " placement", since: placementStart)
+            if placement.expanded { neededOverflow.insert(overflowKey) }
+            else if placement.rect != nil { neededOverflow.remove(overflowKey) }
             expandedOverflow = placement.expanded
-            let rect = placement.rect
-            // In the expanded « overflow the item is drawn over the app's
-            // menus after its frame settles, so a capture there can show a
-            // menu title. Keep the saved icon instead.
-            let refreshed = expandedOverflow || rect == nil || !glyph.needsCapture ? nil : await Inventory.snapshot(item, afterPlacement: true, settledFrame: rect)
-            if let refreshed, refreshed.snapshot != nil, let i = store.state.index(of: group.id),
-               store.state.groups[i].glyphs.indices.contains(glyphIndex) {
-                store.state.groups[i].glyphs[glyphIndex] = glyph.withImage(of: refreshed)
-                onGlyphsChanged()
+            // Capture a missing icon once the menu closes. Photographing the
+            // newly inserted button here delays the user's actual press.
+            if let rect = placement.rect, !expandedOverflow, glyph.needsCapture {
+                previewAfterClose = (group.id, glyphIndex, item, rect)
             }
             beforePress()
-            try await press(item, of: group)
+            try await press(item, of: group, clickedAt: clickedAt)
         } catch {
             try await endReveal()
             throw error
@@ -592,6 +617,7 @@ final class Enclosure {
             // A busy or just-launched app can take seconds to publish its item;
             // macOS's own items appear within a fraction of a second.
             let timeout: Double = launched ? 15 : group.hiding == .systemSwitch ? 3 : 10
+            let poll = MenuBarPoll(timeout: timeout, backoff: 100)
             var refreshedRule = false
             repeat {
                 // System items are read under MenuBarAgent, not their own ID.
@@ -603,13 +629,13 @@ final class Enclosure {
                     return item
                 }
                 // A just-launched app is missing from the allow-list until the rule is refreshed.
-                if launched || !refreshedRule, group.hiding == .allowList,
+                if !refreshedRule, group.hiding == .allowList,
                    !NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty {
                     try await runtime.refresh()
                     refreshedRule = true
                 }
-                try await Task.sleep(for: .milliseconds(100))
-            } while ProcessInfo.processInfo.systemUptime - start < timeout
+                try await poll.wait()
+            } while !poll.expired
             Diagnostics.log("Open \(group.id): no matching item after \(Self.elapsed(since: start))")
             if group.hiding == .allowList, NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty {
                 throw BarError("\(group.displayName) quit before its menu bar item appeared.")
@@ -638,36 +664,57 @@ final class Enclosure {
     /// Waits for the revealed item to settle and makes sure it is on screen,
     /// expanding macOS's « overflow if the item landed behind it (collapsed
     /// again in `endReveal`). Returns the settled frame, or nil.
-    private nonisolated static func placeVisibly(_ item: Item, capturing: Bool) async -> (rect: CGRect?, expanded: Bool) {
+    private nonisolated static func placeVisibly(_ item: Item, previouslyOverflowed: Bool) async -> (rect: CGRect?, expanded: Bool) {
         var expandedOverflow = false
         let pid = AX.pid(item.element)
         let start = ProcessInfo.processInfo.systemUptime
         var previous = CGRect.zero
+        let poll = MenuBarPoll(timeout: 2.5, backoff: 80)
         var triedOverflow = false
-        while ProcessInfo.processInfo.systemUptime - start < 2.5 {
+        while !poll.expired && !Task.isCancelled {
             let rect = AX.frame(item.element)
             defer { previous = rect }
             if !rect.isEmpty, rect == previous {
                 if AX.isButton(of: pid, centeredIn: rect) { return (rect, expandedOverflow) }
                 // The host publishes an AX button before layout ends.
-                if !triedOverflow, ProcessInfo.processInfo.systemUptime - start >= 0.3 {
+                if !triedOverflow, previouslyOverflowed || ProcessInfo.processInfo.systemUptime - start >= 0.3 {
                     triedOverflow = true
                     expandedOverflow = Overflow.expand()
                     Diagnostics.log("Open: item at x=\(Int(rect.midX)) is out of reach; overflow expanded \(expandedOverflow)")
                 }
             }
-            try? await Task.sleep(for: .milliseconds(capturing ? 80 : 25))
+            try? await poll.wait()
         }
         Diagnostics.log("Open: item never became reachable (frame \(AX.frame(item.element)))")
         return (nil, expandedOverflow)
     }
 
-    private func press(_ item: Item, of group: Group) async throws {
+    /// During a timing run, sample WindowServer independently of the AX reply.
+    /// A native tracking menu can already be visible when AXPress times out.
+    private func startAppearanceTrace(group: Group, owners: Set<pid_t>, clickedAt: TimeInterval,
+                                      baseline: Set<UInt32>? = nil) async -> Task<Void, Never>? {
+        guard UserDefaults.standard.bool(forKey: "TraceMenuAppearance") else { return nil }
+        let previous: Set<UInt32>
+        if let baseline { previous = baseline } else { previous = await Self.windows(of: owners) }
+        return Task.detached(priority: .userInitiated) {
+            let poll = MenuBarPoll(timeout: 0.75, backoff: 25)
+            while !Task.isCancelled && !poll.expired {
+                if !(await Self.windows(of: owners)).isSubset(of: previous) {
+                    Diagnostics.duration("Open " + group.id + " first new owner window", since: clickedAt)
+                    return
+                }
+                try? await poll.wait()
+            }
+        }
+    }
+
+    private func press(_ item: Item, of group: Group, clickedAt: TimeInterval) async throws {
         let hosts = group.id.hasPrefix("com.apple.") ? ["com.apple.controlcenter", "com.apple.notificationcenterui", Inventory.agentID] : []
         let owners = Set([AX.pid(item.element)] + hosts.flatMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).map(\.processIdentifier)
         })
         let previous = await Self.windows(of: owners)
+        _ = await startAppearanceTrace(group: group, owners: owners, clickedAt: clickedAt, baseline: previous)
         AXUIElementSetMessagingTimeout(item.element, 0.25)
         let outcome = await Task.detached(priority: .userInitiated) { AX.press(item.element) }.value
         // Native tracking menus can hold the AX reply until they close.
@@ -737,6 +784,16 @@ final class Enclosure {
             try await gate.run {
                 guard !Task.isCancelled, !isStopping else { return }
                 revealWatch = nil
+                if let preview = previewAfterClose, revealed?.id == preview.groupID,
+                   let i = store.state.index(of: preview.groupID),
+                   store.state.groups[i].glyphs.indices.contains(preview.index) {
+                    let image = await Inventory.snapshot(preview.item, afterPlacement: true, settledFrame: preview.rect)
+                    if image.snapshot != nil {
+                        let glyph = store.state.groups[i].glyphs[preview.index]
+                        store.state.groups[i].glyphs[preview.index] = glyph.withImage(of: image)
+                        onGlyphsChanged()
+                    }
+                }
                 try await endReveal()
             }
         } catch { onError(error) }
@@ -751,6 +808,7 @@ final class Enclosure {
     }
 
     func endReveal() async throws {
+        previewAfterClose = nil
         revealWatch?.cancel()
         revealWatch = nil
         let collapse = expandedOverflow

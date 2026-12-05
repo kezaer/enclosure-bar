@@ -80,6 +80,7 @@ enum MenuBarOrder {
         }
         Thread.sleep(forTimeInterval: retry ? 0.06 : 0.035)
         Mouse.post(.leftMouseUp, at: end, flags: .maskCommand)
+        Inventory.invalidate()
         return true
     }
 
@@ -147,6 +148,17 @@ enum MenuBarOrder {
                     if anchors.contains(where: { anchor, after in anchor.map { drag(source, beside: $0, after: after, retry: dragCount > 0) } ?? false }) {
                         dragCount += 1
                         nextDrag = ProcessInfo.processInfo.systemUptime + 0.65
+                        // Handles from this display are enough to detect the end
+                        // of the drag. Confirm with a fresh layout on the next pass.
+                        repeat {
+                            let rect = AX.frame(source.item.element)
+                            let leftRect = leftSlot.map { AX.frame($0.item.element) }
+                            let rightRect = rightSlot.map { AX.frame($0.item.element) }
+                            if !rect.isEmpty,
+                               leftRect.map({ !$0.isEmpty && $0.midX < rect.midX }) ?? true,
+                               rightRect.map({ !$0.isEmpty && $0.midX > rect.midX }) ?? true { break }
+                            Thread.sleep(forTimeInterval: 0.012)
+                        } while ProcessInfo.processInfo.systemUptime < nextDrag
                         break
                     }
                 }
@@ -198,6 +210,10 @@ enum Overflow {
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first,
               let bar = AX.element(AXUIElementCreateApplication(agent.processIdentifier), "AXExtrasMenuBar") else { return nil }
         return AX.children(bar).first { AX.string($0, "AXIdentifier").hasPrefix(collapsedID) }
+    }
+
+    static var isExpanded: Bool {
+        indicator().map { AX.string($0, "AXIdentifier") == expandedID } ?? false
     }
 
     /// Expands the overflow if it is collapsed. True once it shows expanded.

@@ -7,12 +7,49 @@ struct NativeBar {
     let placedCount: Int
 }
 
+struct CaptureStability {
+    private var previous: (rect: CGRect, png: Data, time: TimeInterval)?
+
+    mutating func matches(_ png: Data, at rect: CGRect, time: TimeInterval) -> Bool {
+        guard let previous, previous.rect == rect, previous.png == png else {
+            previous = (rect, png, time)
+            return false
+        }
+        // Two reads within one compositor frame can be the same stale image.
+        return time - previous.time >= 0.032
+    }
+}
+
 enum Inventory {
     static let agentID = "com.apple.MenuBarAgent"
 
+    private struct RemoteItem {
+        let element: AXUIElement
+        let pid: pid_t
+        let owner: String
+        let identifier: String
+        let record: Group
+        let label: String
+        let app: NSRunningApplication
+    }
+
+    private static let lock = NSLock()
+    private static var generation = 0
+    private static var wrappers = [AXUIElement: RemoteItem]()
+    private static var readAt: TimeInterval = 0
+    private static var misses = [pid_t: TimeInterval]()
+
+    static func invalidate() {
+        lock.withLock {
+            generation += 1
+            wrappers.removeAll()
+            misses.removeAll()
+        }
+    }
+
     /// MenuBarAgent hosts remote views. The PID of each child identifies the
     /// owning app, even when its icon has moved into the system overflow.
-    static func bars(includeOwn: Bool, owners: Set<String>? = nil) throws -> [NativeBar] {
+    static func bars(includeOwn: Bool, owners: Set<String>? = nil, useCache: Bool = false) throws -> [NativeBar] {
         guard Permissions.accessibility else {
             throw BarError(AX.permissionHint)
         }
@@ -20,41 +57,62 @@ enum Inventory {
             throw BarError("The macOS menu bar is unavailable.")
         }
         let agentPID = agent.processIdentifier
+        let now = ProcessInfo.processInfo.systemUptime
+        let (epoch, cached) = lock.withLock {
+            (generation, useCache && now - readAt < 3 ? wrappers : [:])
+        }
+        var observed = [AXUIElement: RemoteItem]()
         var bars = [NativeBar]()
         for window in AX.children(AXUIElementCreateApplication(agentPID), "AXWindows") {
             let frame = AX.frame(window)
             guard !frame.isEmpty, frame.height <= 80 else { continue }
             var placedCount = 0
             var groups = [String: LiveGroup]()
-            for wrapper in AX.children(window) where AX.role(wrapper) == "AXGroup" {
-                guard let e = remoteView(in: wrapper, agentPID: agentPID) else { continue }
-                let pid = AX.pid(e)
-                guard includeOwn || pid != getpid(),
-                      let app = NSRunningApplication(processIdentifier: pid),
-                      let owner = app.bundleIdentifier else { continue }
-                guard owners?.contains(owner) != false else { continue }
-                // One remote message per item, including when an app stops answering AX.
-                AXUIElementSetMessagingTimeout(e, 0.25)
-                let values = AX.attributes(e, ["AXIdentifier", "AXDescription", "AXTitle", "AXFrame"])
-                let identifier = values["AXIdentifier"] as? String ?? ""
-                let isSystemItem = owner == agentID
-                guard !isSystemItem || identifier.hasPrefix("com.apple.menuextra.") else { continue }
-
-                let id = isSystemItem ? identifier : owner
-                let description = (values["AXDescription"] as? String ?? "").components(separatedBy: .newlines)[0]
-                let name = isSystemItem ? (description.isEmpty ? identifier : description) : app.localizedName ?? owner
-                var group = groups[id] ?? LiveGroup(
-                    record: Group(id: id, name: name, settingsNames: settingsNames(for: app, name: name, owner: owner), glyphs: []),
-                    items: [])
-                let itemID = uniqueID(identifier, among: group.items)
-                let title = values["AXTitle"] as? String ?? ""
-                let rect = AX.rect(from: values["AXFrame"])
-                let label = !description.isEmpty ? description : (title.isEmpty ? name : title)
-                group.items.append(Item(element: e, itemID: itemID, label: label, observedFrame: rect))
+            for wrapper in AX.children(window) {
+                let remote: RemoteItem
+                let rect: CGRect
+                if let hit = cached[wrapper], !hit.app.isTerminated {
+                    remote = hit
+                    rect = AX.frame(hit.element)
+                } else {
+                    guard AX.role(wrapper) == "AXGroup",
+                          let e = remoteView(in: wrapper, agentPID: agentPID) else { continue }
+                    let pid = AX.pid(e)
+                    guard includeOwn || pid != getpid(),
+                          let app = NSRunningApplication(processIdentifier: pid), let owner = app.bundleIdentifier,
+                          owners?.contains(owner) != false else { continue }
+                    AXUIElementSetMessagingTimeout(e, 0.25)
+                    let values = AX.attributes(e, ["AXIdentifier", "AXDescription", "AXTitle", "AXFrame"])
+                    guard !values.isEmpty else { continue }
+                    let identifier = values["AXIdentifier"] as? String ?? ""
+                    let system = owner == agentID
+                    guard !system || identifier.hasPrefix("com.apple.menuextra.") else { continue }
+                    let description = (values["AXDescription"] as? String ?? "").components(separatedBy: .newlines)[0]
+                    let title = values["AXTitle"] as? String ?? ""
+                    let name = system ? (description.isEmpty ? identifier : description) : app.localizedName ?? owner
+                    let record = Group(id: system ? identifier : owner, name: name,
+                                       settingsNames: settingsNames(for: app, name: name, owner: owner), glyphs: [])
+                    remote = RemoteItem(element: e, pid: pid, owner: owner, identifier: identifier, record: record,
+                                        label: description.isEmpty ? (title.isEmpty ? name : title) : description, app: app)
+                    rect = AX.rect(from: values["AXFrame"])
+                }
+                guard includeOwn || remote.pid != getpid(), owners?.contains(remote.owner) != false else { continue }
+                if useCache { observed[wrapper] = remote }
+                let id = remote.record.id
+                var group = groups[id] ?? LiveGroup(record: remote.record, items: [])
+                let itemID = uniqueID(remote.identifier, among: group.items)
+                group.items.append(Item(element: remote.element, itemID: itemID, label: remote.label, observedFrame: rect))
                 groups[id] = group
                 if isPlaced(rect, in: frame) { placedCount += 1 }
             }
             bars.append(NativeBar(frame: frame, groups: groups, placedCount: placedCount))
+        }
+        if useCache {
+            lock.withLock {
+                guard epoch == generation else { return }
+                if cached.isEmpty { readAt = now }
+                wrappers = observed
+            }
         }
         // Inactive displays can publish empty remote views.
         let primary = CGDisplayBounds(CGMainDisplayID())
@@ -93,18 +151,31 @@ enum Inventory {
         return names
     }
 
-    static func read(includeOwn: Bool = false, owners: Set<String>? = nil) throws -> [String: LiveGroup] {
-        try bars(includeOwn: includeOwn, owners: owners).reduce(into: [:]) { result, bar in
+    static func read(includeOwn: Bool = false, owners: Set<String>? = nil, useCache: Bool = false) throws -> [String: LiveGroup] {
+        try bars(includeOwn: includeOwn, owners: owners, useCache: useCache).reduce(into: [:]) { result, bar in
             result.merge(bar.groups) { first, _ in first }
         }
+    }
+
+    private static func extrasBar(of app: NSRunningApplication) -> AXUIElement? {
+        let pid = app.processIdentifier
+        let now = ProcessInfo.processInfo.systemUptime
+        let (epoch, lastMiss) = lock.withLock { (generation, misses[pid]) }
+        if let lastMiss, now - lastMiss < 2 { return nil }
+        let owner = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(owner, 0.12)
+        guard let bar = AX.element(owner, "AXExtrasMenuBar") else {
+            lock.withLock { if epoch == generation { misses[pid] = now } }
+            return nil
+        }
+        AXUIElementSetMessagingTimeout(bar, 0.12)
+        return bar
     }
 
     static func nativeExtras(of app: NSRunningApplication) -> LiveGroup? {
         guard let id = app.bundleIdentifier, !id.hasPrefix("com.apple."), app.processIdentifier != getpid(),
               app.activationPolicy != .prohibited else { return nil }
-        let owner = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(owner, 0.12)
-        guard let bar = AX.element(owner, "AXExtrasMenuBar") else { return nil }
+        guard let bar = extrasBar(of: app) else { return nil }
         let name = app.localizedName ?? id
         var group = LiveGroup(record: Group(id: id, name: name, settingsNames: settingsNames(for: app, name: name, owner: id), glyphs: []),
                               items: [])
@@ -117,7 +188,7 @@ enum Inventory {
     }
 
     static func inventoryIncludingConcealed() async throws -> [String: LiveGroup] {
-        var result = try read(includeOwn: true)
+        var result = try read(includeOwn: true, useCache: true)
         let candidates = NSWorkspace.shared.runningApplications.filter {
             guard let id = $0.bundleIdentifier else { return false }
             return result[id] == nil && !id.hasPrefix("com.apple.") && $0.activationPolicy != .prohibited
@@ -146,9 +217,7 @@ enum Inventory {
     /// host view is hidden. Pressing it opens the native menu in place.
     static func nativeMenu(for group: Group, glyph: Glyph) -> AXUIElement? {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).first else { return nil }
-        let owner = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(owner, 0.12)
-        guard let bar = AX.element(owner, "AXExtrasMenuBar") else { return nil }
+        guard let bar = extrasBar(of: app) else { return nil }
         let items = AX.children(bar)
         let item: AXUIElement?
         if items.count == 1 && group.glyphs.count == 1 {
@@ -166,24 +235,35 @@ enum Inventory {
     static func snapshot(_ item: Item, afterPlacement: Bool = false, settledFrame: CGRect? = nil) async -> Glyph {
         let fallback = Glyph(itemID: item.itemID, label: item.label, snapshot: nil, pointWidth: 0)
         guard Permissions.screenCapture else { return fallback }
-        // The hit target moves ahead of the drawn icon during insertion, so
-        // persistent previews wait for the animation to finish.
-        if afterPlacement, settledFrame == nil || settledFrame != AX.frame(item.element) {
-            try? await Task.sleep(for: .milliseconds(550))
-        }
-        let rect = AX.frame(item.element)
-        guard (4...420).contains(rect.width), (4...60).contains(rect.height) else { return fallback }
-        // Overflowed items share coordinates with other controls.
         let pid = AX.pid(item.element)
-        func isVisible() -> Bool {
-            guard AX.isButton(of: pid, centeredIn: rect),
-                  let hit = AX.hitTest(CGPoint(x: rect.midX, y: rect.midY)) else { return false }
-            return AX.frame(hit).intersection(rect).width >= rect.width * 0.8
-        }
-        guard isVisible(), let image = try? await SCScreenshotManager.captureImage(in: rect),
-              AX.frame(item.element) == rect, isVisible(), !Bitmap.isCutOff(image) else { return fallback }
-        let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        return Glyph(itemID: item.itemID, label: item.label, snapshot: png, pointWidth: rect.width, isSettled: afterPlacement)
+        let poll = MenuBarPoll(timeout: 0.65, backoff: 45)
+        var stability = CaptureStability()
+        repeat {
+            if afterPlacement && Overflow.isExpanded { return fallback }
+            let rect = AX.frame(item.element)
+            func visible() -> Bool {
+                guard (4...420).contains(rect.width), (4...60).contains(rect.height),
+                      AX.isButton(of: pid, centeredIn: rect),
+                      let hit = AX.hitTest(CGPoint(x: rect.midX, y: rect.midY)) else { return false }
+                return AX.frame(hit).intersection(rect).width >= rect.width * 0.8
+            }
+            if visible(), let image = try? await SCScreenshotManager.captureImage(in: rect),
+               AX.frame(item.element) == rect, visible(), let bitmap = Bitmap(image),
+               !bitmap.isCutOff(), bitmap.containsInk(),
+               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
+                let stable = stability.matches(png, at: rect, time: ProcessInfo.processInfo.systemUptime)
+                if !afterPlacement || stable || settledFrame == rect {
+                    if afterPlacement && Overflow.isExpanded { return fallback }
+                    return Glyph(itemID: item.itemID, label: item.label, snapshot: png,
+                                 pointWidth: rect.width, isSettled: afterPlacement)
+                }
+            } else {
+                stability = CaptureStability()
+            }
+            guard afterPlacement, !Task.isCancelled else { break }
+            try? await poll.wait()
+        } while !poll.expired
+        return fallback
     }
 }
 

@@ -171,6 +171,12 @@ struct Bitmap {
         }
     }
 
+    /// During insertion the button can be reachable before its glyph is drawn.
+    func containsInk() -> Bool {
+        guard let background = flatBorderColor() else { return true }
+        return pixels.contains { $0.unpremultipliedRGB.distance(to: background) > 0.1 }
+    }
+
     static func isCutOff(_ image: CGImage) -> Bool { Bitmap(image)?.isCutOff() ?? false }
 
     static func isCutOff(png: Data) -> Bool {

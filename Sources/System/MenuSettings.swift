@@ -161,6 +161,19 @@ enum MenuSettings {
         return index
     }
 
+    @MainActor private static func checkForVisibleWindow() async throws {
+        guard let app, !app.isHidden else { return }
+        let pid = app.processIdentifier
+        let visible = await Task.detached {
+            let root = AXUIElementCreateApplication(pid)
+            guard let list = AX.attribute(root, "AXWindows") as? [AXUIElement] else { return true }
+            return list.contains { AX.attribute($0, "AXMinimized") as? Bool != true }
+        }.value
+        if visible {
+            throw BarError("Open Menu Bar in System Settings to let Enclosure Bar read its switches.")
+        }
+    }
+
     @MainActor private static func readPane() async throws -> SettingIndex {
         guard Permissions.accessibility else { throw BarError(AX.permissionHint) }
         if let current = await Task.detached(priority: .userInitiated, operation: { read() }).value { return current }
@@ -170,17 +183,22 @@ enum MenuSettings {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         config.hides = app?.isHidden ?? true
+        try await checkForVisibleWindow()
         _ = try await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
         // System Settings can be slow or busy (for example while the user grants a
         // permission in it, or on a new Mac still indexing): click its sidebar
         // entry, then ask for the pane again. Gives up after about 15 seconds.
         for attempt in 0..<100 {
             if let index = await Task.detached(priority: .userInitiated, operation: { read() }).value { return index }
+            if [4, 24, 50, 70].contains(attempt) { try await checkForVisibleWindow() }
             if attempt == 4 || attempt == 50 { await Task.detached { openSidebarPane() }.value }
             if attempt == 24 || attempt == 70 { _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config) }
             // After a macOS update System Settings can keep running with no
             // window at all, and asking it for the pane again does nothing.
-            if attempt == 40, let stuck = app, await Task.detached(operation: { windows.isEmpty }).value {
+            if attempt == 40, let stuck = app, await Task.detached(operation: {
+                let root = AXUIElementCreateApplication(stuck.processIdentifier)
+                return (AX.attribute(root, "AXWindows") as? [AXUIElement])?.isEmpty == true
+            }).value {
                 Diagnostics.log("System Settings has no window; restarting it")
                 await restart(stuck)
                 _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
@@ -216,10 +234,11 @@ enum MenuSettings {
             Diagnostics.log("Menu Bar switch press failed: AXError \(result.rawValue)")
             throw BarError("System Settings could not change the Menu Bar switch.")
         }
-        for _ in 0..<40 {
+        let poll = MenuBarPoll(timeout: 3.2, backoff: 80)
+        repeat {
             if (try? isOn(box)) == on { return }
-            try await Task.sleep(for: .milliseconds(80))
-        }
+            try await poll.wait()
+        } while !poll.expired
         Diagnostics.log("Menu Bar switch did not move after press (AXError \(result.rawValue))")
         throw BarError("System Settings did not confirm the Menu Bar change.")
     }
@@ -251,11 +270,12 @@ enum MenuSettings {
         guard result == .success || result == .cannotComplete else {
             throw BarError("System Settings could not select the Menu Bar setting.")
         }
-        for _ in 0..<25 {
+        let poll = MenuBarPoll(timeout: 2, backoff: 80)
+        repeat {
             let value = AX.string(popup, "AXValue")
             if !value.isEmpty && value != before { return true }
-            try await Task.sleep(for: .milliseconds(80))
-        }
+            try await poll.wait()
+        } while !poll.expired
         Diagnostics.log("Show When Active menu did not change after choosing \(mode)")
         throw BarError("System Settings did not confirm the Menu Bar change.")
     }
@@ -268,11 +288,12 @@ enum MenuSettings {
         let result = AX.press(popup)
         guard result == .success || result == .cannotComplete else { return nil }
         var menu: AXUIElement?
-        for _ in 0..<20 {
+        let poll = MenuBarPoll(timeout: 1, backoff: 50)
+        repeat {
             menu = AX.children(popup).first { AX.role($0) == "AXMenu" }
             if menu != nil { break }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
+            try? await poll.wait()
+        } while !poll.expired && !Task.isCancelled
         guard let menu else { return nil }
         let items = AX.children(menu).filter { AX.role($0) == "AXMenuItem" }
         let value = items.count == 2 ? await body(items) : nil

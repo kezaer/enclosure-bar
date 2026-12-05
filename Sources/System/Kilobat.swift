@@ -59,16 +59,16 @@ enum Kilobat {
         }
         try set(key, on: on)
         guard isRunning else { return (nil, nil) }
-        for _ in 0..<25 {
-            try await Task.sleep(for: .milliseconds(90))
+        let poll = MenuBarPoll(timeout: 2.25, backoff: 90)
+        while !poll.expired {
             let after = try await Task.detached(priority: .userInitiated) { try Inventory.read(owners: [owner])[owner]?.items ?? [] }.value
             let (reference, candidates) = on ? (before, after) : (after, before)
             let changes = candidates.enumerated().filter { entry in
                 !reference.contains { CFEqual($0.element, entry.element.element) }
             }
-            guard changes.count == 1, after.count - before.count == (on ? 1 : -1) else { continue }
+            guard changes.count == 1, after.count - before.count == (on ? 1 : -1) else { try await poll.wait(); continue }
             let (index, item) = changes[0]
-            if on && (AX.frame(item.element).isEmpty || AX.role(item.element).isEmpty) { continue }
+            if on && (AX.frame(item.element).isEmpty || AX.role(item.element).isEmpty) { try await poll.wait(); continue }
             return (item, capture ? images[index] : nil)
         }
         throw BarError("Couldn’t verify which Kilobat button changed. Check its menu bar settings and try again.")
