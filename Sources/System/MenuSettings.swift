@@ -2,6 +2,9 @@ import AppKit
 
 struct SettingIndex {
     let switches: [String: [AXUIElement]]
+    /// The "Always Show / Show When Active" menus beside some of macOS's
+    /// switches (Sound, Focus, Display, Now Playing…), by the switch's key.
+    var modes: [String: AXUIElement] = [:]
     var isRead = true
 
     /// System Settings wasn't read: no item needed a switch, or it was unavailable.
@@ -9,13 +12,21 @@ struct SettingIndex {
 
     private static let systemKeys = ["com.apple.campo": "spotlight", "com.apple.TextInputMenuAgent": "textInput"]
 
+    private static func systemKey(for group: Group) -> String? {
+        guard group.isSystemExtra || systemKeys[group.id] != nil else { return nil }
+        let suffix = systemKeys[group.id] ?? String(group.id.dropFirst("com.apple.menuextra.".count))
+        return "controlcenter-\(suffix)-id".lowercased()
+    }
+
     func control(for group: Group) -> AXUIElement? {
-        if group.isSystemExtra || Self.systemKeys[group.id] != nil {
-            let suffix = Self.systemKeys[group.id] ?? String(group.id.dropFirst("com.apple.menuextra.".count))
-            return switches["controlcenter-\(suffix)-id".lowercased()]?.only
-        }
+        if let key = Self.systemKey(for: group) { return switches[key]?.only }
         let matches = group.settingsNames.flatMap { switches[$0.lowercased()] ?? [] }
         return Array(Set(matches)).only
+    }
+
+    /// The item's "Show When Active" menu, if its switch has one.
+    func mode(for group: Group) -> AXUIElement? {
+        Self.systemKey(for: group).flatMap { modes[$0] }
     }
 }
 
@@ -40,14 +51,19 @@ enum MenuSettings {
                 let groups = nodes.filter { AX.role($0) == "AXGroup" }
                 guard groups.contains(where: { AX.children($0).contains { AX.string($0, "AXIdentifier") == "autohide-menubar" } }) else { return nil }
                 var switches = [String: [AXUIElement]]()
+                var modes = [String: AXUIElement]()
                 for group in groups {
+                    for popup in AX.children(group) where AX.role(popup) == "AXPopUpButton" {
+                        let key = AX.string(popup, "AXIdentifier").lowercased()
+                        if key.hasPrefix("controlcenter-") { modes[key] = popup }
+                    }
                     for box in AX.children(group) where AX.role(box) == "AXCheckBox" {
                         var key = AX.string(box, "AXIdentifier")
                         if key.isEmpty, let label = AX.element(box, "AXTitleUIElement") { key = AX.string(label, "AXValue") }
                         if !key.isEmpty { switches[key.lowercased(), default: []].append(box) }
                     }
                 }
-                return SettingIndex(switches: switches)
+                return SettingIndex(switches: switches, modes: modes)
             }
             for child in nodes.reversed() where ["AXGroup", "AXSplitGroup", "AXScrollArea"].contains(AX.role(child)) {
                 if let index = visit(child, depth: depth + 1) { return index }
@@ -157,5 +173,58 @@ enum MenuSettings {
         }
         Diagnostics.log("Menu Bar switch did not move after press (AXError \(result.rawValue))")
         throw BarError("System Settings did not confirm the Menu Bar change.")
+    }
+
+    /// Choices of an "Always Show / Show When Active" menu, in its order.
+    enum ShowMode: Int { case always = 0, whenActive = 1 }
+
+    /// Reads the menu's current choice by opening it; nil when it isn't such
+    /// a menu (two choices) or can't be read. Titles are localized, so the
+    /// choice is told by its place and checkmark.
+    @MainActor static func showMode(_ popup: AXUIElement) async -> ShowMode? {
+        await withModeMenu(popup) { items in
+            items.firstIndex { !AX.string($0, "AXMenuItemMarkChar").isEmpty }.flatMap(ShowMode.init)
+        }
+    }
+
+    /// Chooses a mode in the menu and waits for System Settings to show it.
+    @MainActor static func setShowMode(_ popup: AXUIElement, _ mode: ShowMode) async throws {
+        let before = AX.string(popup, "AXValue")
+        let pressed = await withModeMenu(popup) { items -> Bool in
+            guard !AX.string(items[mode.rawValue], "AXMenuItemMarkChar").isEmpty else {
+                return AX.press(items[mode.rawValue]) == .success
+            }
+            return false
+        }
+        guard let pressed else { throw BarError("System Settings could not change the Menu Bar setting.") }
+        guard pressed else { return }
+        for _ in 0..<25 {
+            if AX.string(popup, "AXValue") != before { return }
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        Diagnostics.log("Show When Active menu did not change after choosing \(mode)")
+        throw BarError("System Settings did not confirm the Menu Bar change.")
+    }
+
+    /// Opens the popup, hands its items to `body`, and closes it again unless
+    /// `body` chose one. Nil when the menu didn't open or isn't two choices.
+    @MainActor private static func withModeMenu<T>(_ popup: AXUIElement, _ body: ([AXUIElement]) -> T?) async -> T? {
+        guard AX.attribute(popup, "AXEnabled") as? Bool == true else { return nil }
+        AXUIElementSetMessagingTimeout(popup, 1)
+        let result = AX.press(popup)
+        guard result == .success || result == .cannotComplete else { return nil }
+        var menu: AXUIElement?
+        for _ in 0..<20 {
+            menu = AX.children(popup).first { AX.role($0) == "AXMenu" }
+            if menu != nil { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard let menu else { return nil }
+        let items = AX.children(menu).filter { AX.role($0) == "AXMenuItem" }
+        let value = items.count == 2 ? body(items) : nil
+        if AX.children(popup).contains(where: { AX.role($0) == "AXMenu" }) {
+            AXUIElementPerformAction(menu, "AXCancel" as CFString)
+        }
+        return value
     }
 }

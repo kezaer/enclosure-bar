@@ -14,6 +14,8 @@ struct PillEntry: Identifiable {
 final class PillModel {
     var entries = [PillEntry]()
     var scrolls = false
+    /// The entry being opened, drawn with a spinner.
+    var opening: String?
 }
 
 @MainActor
@@ -41,7 +43,7 @@ final class PillPanel {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         host = FirstClickHostingView(rootView: PillView(model: model, open: open, openSettings: openSettings))
         panel.contentView = host
-        panel.onCancel = { [weak panel] in panel?.orderOut(nil) }
+        panel.onCancel = { [weak self] in self?.hide() }
     }
 
     func update(groups: [Group]) {
@@ -94,7 +96,12 @@ final class PillPanel {
         if panel.isVisible { show(groups: groups, on: panel.screen) }
     }
 
+    func showOpening(_ entryID: String) {
+        model.opening = entryID
+    }
+
     func hide() {
+        model.opening = nil
         guard panel.isVisible else { return }
         panel.orderOut(nil)
     }
@@ -145,7 +152,12 @@ struct PillView: View {
     private var content: some View {
         HStack(spacing: 2) {
             ForEach(model.entries) { entry in
-                PillButton(help: entry.name) { open(entry) } label: { MenuIcon(image: entry.icon) }
+                PillButton(help: entry.name) { open(entry) } label: {
+                    MenuIcon(image: entry.icon)
+                        .opacity(model.opening == entry.id ? 0.25 : 1)
+                        .overlay { if model.opening == entry.id { ProgressView().controlSize(.small) } }
+                }
+                .disabled(model.opening != nil)
             }
             Divider()
                 .frame(height: 16)

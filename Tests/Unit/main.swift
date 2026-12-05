@@ -222,6 +222,11 @@ func savedStateTests() {
     expect(again?.group("ru.keepcoder.Telegram")?.hiding == .allowList && again?.restoreOnQuit == state.restoreOnQuit, "round trip")
     let stored = (try? PropertyListSerialization.propertyList(from: PropertyListEncoder().encode(state), format: nil)) as? [String: Any]
     expect(stored?["owned"] != nil && stored?["restoreOnQuit"] == nil, "stored key names unchanged")
+    expect(state.showWhenActive.isEmpty, "states saved before 1.1.10 have no Show When Active records")
+    var revealing = state
+    revealing.showWhenActive = ["com.apple.menuextra.sound"]
+    let reread = try? PropertyListDecoder().decode(SavedState.self, from: PropertyListEncoder().encode(revealing))
+    expect(reread?.showWhenActive == ["com.apple.menuextra.sound"], "Show When Active records survive a relaunch")
 }
 
 /// Settings sizes itself from its content, so a layout change can widen the

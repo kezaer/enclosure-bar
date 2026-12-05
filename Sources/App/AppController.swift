@@ -227,10 +227,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true }
     }
 
+    /// The pill stays up with a spinner on the item until it opens or fails,
+    /// since showing a hidden item can take a moment.
     private func open(_ entry: PillEntry) {
-        pill.hide()
-        enclosure.perform { [enclosure] in
-            try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex)
+        pill.showOpening(entry.id)
+        enclosure.perform { [enclosure, pill] in
+            defer { pill.hide() }
+            try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex, beforePress: { pill.hide() })
         }
     }
 

@@ -61,8 +61,20 @@ final class Enclosure {
                 }
                 store.state.restoreOnQuit.insert(group.id)
             }
+            try await restoreShowMode(group, in: index)
             try await MenuSettings.set(box, on: false)
         }
+    }
+
+    /// Sets an item's menu back to "Show When Active" if opening it chose
+    /// "Always Show". Its menu only works while the switch is on, so a record
+    /// left by a crash while it was off waits for the next reveal or quit.
+    private func restoreShowMode(_ group: Group, in index: SettingIndex) async throws {
+        guard store.state.showWhenActive.contains(group.id), let popup = index.mode(for: group),
+              AX.attribute(popup, "AXEnabled") as? Bool == true else { return }
+        try await MenuSettings.setShowMode(popup, .whenActive)
+        store.state.showWhenActive.remove(group.id)
+        Diagnostics.log("Open \(group.id): set back to Show When Active")
     }
 
     func restore(_ group: Group, in index: SettingIndex, waitForPlacement: Bool = false) async throws {
@@ -76,6 +88,7 @@ final class Enclosure {
             try await runtime.setExcluded(runtime.excluded.subtracting([group.id]))
         } else {
             try await MenuSettings.set(try control(for: group, in: index), on: true)
+            try await restoreShowMode(group, in: index)
         }
     }
 
@@ -227,6 +240,7 @@ final class Enclosure {
         defer { onGlyphsChanged() }
         do {
             try await restore(group, in: index)
+            if group.hiding == .systemSwitch { try await alwaysShow(group, in: index) }
             for _ in 0..<12 {
                 try await Task.sleep(for: .milliseconds(100))
                 await captureMissing(group)
@@ -474,7 +488,8 @@ final class Enclosure {
         }
     }
 
-    func open(groupID: String, glyphIndex: Int) async throws {
+    /// `beforePress` runs once the item is on screen, just before its menu opens.
+    func open(groupID: String, glyphIndex: Int, beforePress: () -> Void = {}) async throws {
         guard let group = store.state.group(groupID), group.glyphs.indices.contains(glyphIndex) else { return }
         let glyph = group.glyphs[glyphIndex]
         try await endReveal()
@@ -485,7 +500,9 @@ final class Enclosure {
             if result == .success || result == .cannotComplete { return }
         }
         let launched = group.hiding == .allowList ? try await launchIfNeeded(group) : false
+        let loading = ProcessInfo.processInfo.systemUptime
         let index = try await switchesIfNeeded(for: [group])
+        if group.hiding == .systemSwitch { Diagnostics.log("Open \(group.id): System Settings read in \(Self.elapsed(since: loading))") }
         revealed = group
         do {
             let item = try await reveal(group, glyph: glyph, in: index, launched: launched)
@@ -499,6 +516,7 @@ final class Enclosure {
                 store.state.groups[i].glyphs[glyphIndex] = glyph.withImage(of: refreshed)
                 onGlyphsChanged()
             }
+            beforePress()
             try await press(item, of: group)
         } catch {
             try await endReveal()
@@ -530,10 +548,16 @@ final class Enclosure {
             if Kilobat.isOn(key) { _ = try await Kilobat.setButton(key, shown: false) }
             if let item = try await Kilobat.setButton(key, shown: true).item { return item }
         } else {
+            var start = ProcessInfo.processInfo.systemUptime
             try await restore(group, in: index)
-            let start = ProcessInfo.processInfo.systemUptime
-            // A busy or just-launched app can take seconds to publish its item.
-            let timeout: Double = launched ? 15 : 10
+            if group.hiding == .systemSwitch {
+                Diagnostics.log("Open \(group.id): switch on in \(Self.elapsed(since: start))")
+                try await alwaysShow(group, in: index)
+                start = ProcessInfo.processInfo.systemUptime
+            }
+            // A busy or just-launched app can take seconds to publish its item;
+            // macOS's own items appear within a fraction of a second.
+            let timeout: Double = launched ? 15 : group.hiding == .systemSwitch ? 3 : 10
             var refreshedRule = false
             repeat {
                 // System items are read under MenuBarAgent, not their own ID.
@@ -557,6 +581,18 @@ final class Enclosure {
             }
         }
         throw BarError("\(group.displayName) didn’t appear in the menu bar, so Enclosure Bar couldn’t open it.")
+    }
+
+    /// An item set to "Show When Active" stays out of the menu bar when its
+    /// switch turns on (Sound, unless audio is playing), so it is shown always
+    /// until it hides again.
+    private func alwaysShow(_ group: Group, in index: SettingIndex) async throws {
+        guard let popup = index.mode(for: group) else { return }
+        let start = ProcessInfo.processInfo.systemUptime
+        guard await MenuSettings.showMode(popup) == .whenActive else { return }
+        store.state.showWhenActive.insert(group.id)
+        try await MenuSettings.setShowMode(popup, .always)
+        Diagnostics.log("Open \(group.id): Show When Active changed to Always Show in \(Self.elapsed(since: start))")
     }
 
     private static func elapsed(since start: Double) -> String {

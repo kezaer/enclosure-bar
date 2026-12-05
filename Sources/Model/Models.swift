@@ -109,10 +109,22 @@ struct SavedState: Codable {
     var groups = [Group]()
     /// Groups whose hiding must be undone on quit: recorded before each change.
     var restoreOnQuit = Set<String>()
+    /// Items whose "Show When Active" mode was switched to "Always Show" to
+    /// open them: recorded before the change, set back before they hide.
+    var showWhenActive = Set<String>()
 
     /// Stored names; keep them, or saved choices are lost.
     enum CodingKeys: String, CodingKey {
-        case groups, restoreOnQuit = "owned"
+        case groups, restoreOnQuit = "owned", showWhenActive
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        groups = try values.decode([Group].self, forKey: .groups)
+        restoreOnQuit = try values.decode(Set<String>.self, forKey: .restoreOnQuit)
+        showWhenActive = try values.decodeIfPresent(Set<String>.self, forKey: .showWhenActive) ?? []
     }
 
     func group(_ id: String) -> Group? { groups.first { $0.id == id } }

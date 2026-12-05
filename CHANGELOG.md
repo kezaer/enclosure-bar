@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.10
+
+- Sound opens from Enclosure Bar again. When Sound is set to "Show When Active" in System Settings → Menu Bar, it stayed out of the menu bar unless audio was playing, so opening it failed after a 10-second wait. Enclosure Bar now switches it to "Always Show" while it is open and back to "Show When Active" afterwards. The same applies to Focus, Display, Now Playing and the other items with that setting.
+- The item you click in the pill shows a spinner until its menu opens, and if one of macOS's own items can't be shown, you hear about it within a few seconds instead of after 10.
+
 ## 1.1.9
 
 - The first time Settings opens after launch, its rows show a spinner and "Reading the menu bar…" until the items appear, instead of looking empty.
