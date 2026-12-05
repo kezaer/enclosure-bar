@@ -56,7 +56,7 @@ final class Enclosure {
         } else {
             let box = try control(for: group, in: index)
             if !store.state.restoreOnQuit.contains(group.id) {
-                guard try MenuSettings.isOn(box) else {
+                guard try await Task.detached(operation: { try MenuSettings.isOn(box) }).value else {
                     throw BarError("\(group.displayName) is already turned off in System Settings.")
                 }
                 store.state.restoreOnQuit.insert(group.id)
@@ -71,7 +71,7 @@ final class Enclosure {
     /// left by a crash while it was off waits for the next reveal or quit.
     private func restoreShowMode(_ group: Group, in index: SettingIndex) async throws {
         guard store.state.showWhenActive.contains(group.id), let popup = index.mode(for: group),
-              AX.attribute(popup, "AXEnabled") as? Bool == true else { return }
+              await Task.detached(operation: { AX.attribute(popup, "AXEnabled") as? Bool == true }).value else { return }
         try await MenuSettings.setShowMode(popup, .whenActive)
         store.state.showWhenActive.remove(group.id)
         Diagnostics.log("Open \(group.id): set back to Show When Active")
@@ -93,6 +93,16 @@ final class Enclosure {
     }
 
     func applySaved() async throws {
+        let start = ProcessInfo.processInfo.systemUptime
+        defer { Diagnostics.duration("Apply saved choices finished", since: start) }
+        func hideRuntimeGroups() async throws {
+            guard RuntimeVisibility.isAvailable else { return }
+            let ids = Set(groups.filter { $0.hiding == .allowList }.map(\.id))
+            guard !ids.isEmpty else { return }
+            if !ids.isSubset(of: store.state.restoreOnQuit) { store.state.restoreOnQuit.formUnion(ids) }
+            try await runtime.setExcluded(ids)
+        }
+        try await hideRuntimeGroups()
         // Apps are hidden even when System Settings can't be read: only the
         // Apple items depend on its switches.
         var index = SettingIndex.unread
@@ -101,8 +111,11 @@ final class Enclosure {
         if settingsError == nil {
             try await splitWholeKilobatGroup(in: index)
             try await migrateToRuntime(in: index)
+            if RuntimeVisibility.isAvailable, groups.contains(where: { $0.hiding == .allowList && !runtime.excluded.contains($0.id) }) {
+                try await hideRuntimeGroups()
+            }
         }
-        for group in store.state.groups where group.hiding != .allowList || RuntimeVisibility.isAvailable {
+        for group in store.state.groups where group.hiding != .allowList {
             if settingsError != nil && group.hiding == .systemSwitch { continue }
             try await hide(group, in: index)
         }
@@ -176,7 +189,10 @@ final class Enclosure {
                 guard !isStopping else { break }
                 try await runtime.setExcluded(hidden.subtracting([id]))
                 for _ in 0..<15 {
-                    if (try? Inventory.read())?[id]?.items.contains(where: { !AX.frame($0.element).isEmpty }) == true { break }
+                    let placed = await Task.detached {
+                        (try? Inventory.read(owners: [id]))?[id]?.items.contains { !AX.frame($0.element).isEmpty } == true
+                    }.value
+                    if placed { break }
                     try await Task.sleep(for: .milliseconds(100))
                 }
                 await moveToStart([id])
@@ -189,7 +205,8 @@ final class Enclosure {
     }
 
     private func switchesIfNeeded(for groups: [Group]) async throws -> SettingIndex {
-        groups.contains { $0.hiding == .systemSwitch } ? try await MenuSettings.load() : .unread
+        let systemGroups = groups.filter { $0.hiding == .systemSwitch }
+        return systemGroups.isEmpty ? .unread : try await MenuSettings.load(for: systemGroups)
     }
 
     func refreshRuntimeRule() async throws { try await runtime.refresh() }
@@ -218,7 +235,9 @@ final class Enclosure {
     }
 
     private func captureMissing(_ group: Group) async {
-        guard let live = try? Inventory.read()[group.ownerID], let index = store.state.index(of: group.id) else { return }
+        guard let live = await Task.detached(operation: {
+            try? Inventory.read(owners: [group.isSystemExtra ? Inventory.agentID : group.ownerID])[group.ownerID]
+        }).value, let index = store.state.index(of: group.id) else { return }
         let candidates = group.isKilobat
             ? live.items.filter { Kilobat.key(for: $0).map(Kilobat.id(for:)) == group.id }
             : live.items
@@ -233,9 +252,9 @@ final class Enclosure {
         }
     }
 
-    private func captureByRevealing(_ group: Group, in index: SettingIndex) async throws {
+    private func captureByRevealing(_ group: Group, in index: SettingIndex, while isWanted: () -> Bool) async throws {
         let isAvailable = group.isSystemExtra || !NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty
-        guard store.state.restoreOnQuit.contains(group.id), revealed?.id != group.id, !isStopping,
+        guard isWanted(), store.state.restoreOnQuit.contains(group.id), revealed?.id != group.id, !isStopping,
               needsPreview(group.id), isAvailable, attemptedPreviews.insert(group.id).inserted else { return }
         defer { onGlyphsChanged() }
         do {
@@ -243,8 +262,12 @@ final class Enclosure {
             if group.hiding == .systemSwitch { try await alwaysShow(group, in: index) }
             for _ in 0..<12 {
                 try await Task.sleep(for: .milliseconds(100))
+                if isStopping || !isWanted() {
+                    attemptedPreviews.remove(group.id)
+                    break
+                }
                 await captureMissing(group)
-                if isStopping || !needsPreview(group.id) { break }
+                if !needsPreview(group.id) { break }
             }
         } catch {
             Diagnostics.log("Couldn’t capture \(group.id): \(error.localizedDescription)")
@@ -262,7 +285,7 @@ final class Enclosure {
                     guard isWanted(), !isStopping else { break }
                     try await gate.run {
                         guard isWanted(), !isStopping else { return }
-                        try await captureByRevealing(group, in: try await switchesIfNeeded(for: [group]))
+                        try await captureByRevealing(group, in: try await switchesIfNeeded(for: [group]), while: isWanted)
                     }
                 }
             } catch { onError(error) }
@@ -272,7 +295,7 @@ final class Enclosure {
     func settingsContents(using cached: SettingIndex? = nil) async throws -> SettingsContents {
         let start = ProcessInfo.processInfo.systemUptime
         async let inventory = Task.detached(priority: .userInitiated) {
-            let live = try Inventory.inventoryIncludingConcealed()
+            let live = try await Inventory.inventoryIncludingConcealed()
             return (live, MenuBarOrder.slots(in: live), ProcessInfo.processInfo.systemUptime)
         }.value
 
@@ -314,6 +337,7 @@ final class Enclosure {
         let availability = await Task.detached(priority: .userInitiated) { [index] in
             rows.map { Self.availability(of: $0, selected: selected.contains($0.id), in: index, runtimeAvailable: runtimeAvailable) }
         }.value
+        let placementsByGroup = Dictionary(grouping: slots) { String($0.id.prefix { $0 != "|" }) }
         for (row, availability) in zip(rows, availability) {
             let lockReason: String?
             switch availability {
@@ -321,7 +345,7 @@ final class Enclosure {
             case .available: lockReason = nil
             case .locked(let reason): lockReason = reason
             }
-            let placements = slots.filter { $0.id == row.id || $0.id.hasPrefix(row.id + "|") }
+            let placements = placementsByGroup[row.id] ?? []
             if !placements.isEmpty && !selected.contains(row.id) {
                 for slot in placements {
                     let cached = visiblePreviews[slot.id]
@@ -409,6 +433,8 @@ final class Enclosure {
     }
 
     func apply(_ choice: SettingsChoice, to contents: SettingsContents) async throws -> [String] {
+        let start = ProcessInfo.processInfo.systemUptime
+        defer { Diagnostics.duration("Settings edit finished", since: start) }
         let wanted = Set(choice.hiddenGroups)
         let selected = Set(store.state.groups.map(\.id))
         if wanted != selected {
@@ -432,6 +458,7 @@ final class Enclosure {
 
         let restored = selected.subtracting(wanted)
         let appearing = Set(contents.items.filter { restored.contains($0.groupID) }.map(\.id))
+        if choice.moved.isEmpty && wanted == selected { return choice.shown }
         let names = Dictionary(contents.items.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         return try await Task.detached(priority: .userInitiated) {
             try MenuBarOrder.apply(shown: choice.shown, moved: choice.moved, appearing: appearing, names: names)
@@ -439,11 +466,13 @@ final class Enclosure {
     }
 
     private func freshIndex(for ids: Set<String>, in contents: SettingsContents) async throws -> SettingIndex {
-        let stale = ids.contains { id in
-            guard let group = contents.groups[id], group.hiding == .systemSwitch else { return false }
-            guard let box = contents.index.control(for: group) else { return !contents.index.isRead }
-            return (try? MenuSettings.isOn(box)) == nil
-        }
+        let stale = await Task.detached(priority: .userInitiated) {
+            ids.contains { id in
+                guard let group = contents.groups[id], group.hiding == .systemSwitch else { return false }
+                guard let box = contents.index.control(for: group) else { return !contents.index.isRead }
+                return (try? MenuSettings.isOn(box)) == nil
+            }
+        }.value
         return stale ? try await MenuSettings.load() : contents.index
     }
 
@@ -453,11 +482,12 @@ final class Enclosure {
             guard Kilobat.isOn(key) else { throw BarError("\(record.name) is already off in Kilobat.") }
             record.glyphs = [Glyph(itemID: key, label: record.name, snapshot: nil, pointWidth: 0)]
         } else {
-            let hosted = try await Task.detached(priority: .userInitiated) {
-                try Inventory.read(owners: [id])[id]
+            let owner = record.isSystemExtra ? Inventory.agentID : id
+            let live = try await Task.detached(priority: .userInitiated) { () throws -> LiveGroup? in
+                if let hosted = try Inventory.read(owners: [owner])[id] { return hosted }
+                return NSRunningApplication.runningApplications(withBundleIdentifier: id).first.flatMap(Inventory.nativeExtras(of:))
             }.value
-            let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first
-            guard let live = hosted ?? app.flatMap(Inventory.nativeExtras(of:)) else {
+            guard let live else {
                 throw BarError("\(record.displayName) left the menu bar. Reopen Settings to refresh the list.")
             }
             record.glyphs = []
@@ -471,7 +501,7 @@ final class Enclosure {
                 record.hidesWithAllowList = true
             } else if let box = index.control(for: record) {
                 record.hidesWithAllowList = false
-                guard try MenuSettings.isOn(box) else { throw BarError("\(record.name) is already hidden.") }
+                guard try await Task.detached(operation: { try MenuSettings.isOn(box) }).value else { throw BarError("\(record.name) is already hidden.") }
             } else {
                 throw BarError("No visibility control is available for \(record.name).")
             }
@@ -493,9 +523,11 @@ final class Enclosure {
         guard let group = store.state.group(groupID), group.glyphs.indices.contains(glyphIndex) else { return }
         let glyph = group.glyphs[glyphIndex]
         try await endReveal()
-        if group.hiding == .allowList, let native = Inventory.nativeMenu(for: group, glyph: glyph) {
+        if group.hiding == .allowList, let result = await Task.detached(priority: .userInitiated, operation: { () -> AXError? in
+            guard let native = Inventory.nativeMenu(for: group, glyph: glyph) else { return nil }
             AXUIElementSetMessagingTimeout(native, 0.25)
-            let result = AX.press(native)
+            return AX.press(native)
+        }).value {
             Diagnostics.log("Open \(group.id): pressed its status menu (\(result.rawValue))")
             if result == .success || result == .cannotComplete { return }
         }
@@ -506,11 +538,13 @@ final class Enclosure {
         revealed = group
         do {
             let item = try await reveal(group, glyph: glyph, in: index, launched: launched)
-            let rect = await placeVisibly(item)
+            let placement = await Self.placeVisibly(item, capturing: glyph.needsCapture)
+            expandedOverflow = placement.expanded
+            let rect = placement.rect
             // In the expanded « overflow the item is drawn over the app's
             // menus after its frame settles, so a capture there can show a
             // menu title. Keep the saved icon instead.
-            let refreshed = expandedOverflow ? nil : await Inventory.snapshot(item, afterPlacement: true, settledFrame: rect)
+            let refreshed = expandedOverflow || rect == nil || !glyph.needsCapture ? nil : await Inventory.snapshot(item, afterPlacement: true, settledFrame: rect)
             if let refreshed, refreshed.snapshot != nil, let i = store.state.index(of: group.id),
                store.state.groups[i].glyphs.indices.contains(glyphIndex) {
                 store.state.groups[i].glyphs[glyphIndex] = glyph.withImage(of: refreshed)
@@ -561,8 +595,9 @@ final class Enclosure {
             var refreshedRule = false
             repeat {
                 // System items are read under MenuBarAgent, not their own ID.
-                let owners: Set<String>? = group.hiding == .allowList ? [group.ownerID] : nil
-                let items = try Inventory.read(owners: owners)[group.ownerID]?.items ?? []
+                let items = try await Task.detached(priority: .userInitiated) {
+                    try Inventory.read(owners: [group.isSystemExtra ? Inventory.agentID : group.ownerID])[group.ownerID]?.items ?? []
+                }.value
                 if let item = Item.matching(glyph, in: items, glyphCount: group.glyphs.count) {
                     Diagnostics.log("Open \(group.id): item \(item.itemID) published after \(Self.elapsed(since: start)) (\(items.count) item(s))")
                     return item
@@ -589,9 +624,10 @@ final class Enclosure {
     private func alwaysShow(_ group: Group, in index: SettingIndex) async throws {
         guard let popup = index.mode(for: group) else { return }
         let start = ProcessInfo.processInfo.systemUptime
-        guard await MenuSettings.showMode(popup) == .whenActive else { return }
-        store.state.showWhenActive.insert(group.id)
-        try await MenuSettings.setShowMode(popup, .always)
+        let changed = try await MenuSettings.setShowMode(popup, .always) { @MainActor in
+            self.store.state.showWhenActive.insert(group.id)
+        }
+        guard changed else { return }
         Diagnostics.log("Open \(group.id): Show When Active changed to Always Show in \(Self.elapsed(since: start))")
     }
 
@@ -602,7 +638,8 @@ final class Enclosure {
     /// Waits for the revealed item to settle and makes sure it is on screen,
     /// expanding macOS's « overflow if the item landed behind it (collapsed
     /// again in `endReveal`). Returns the settled frame, or nil.
-    private func placeVisibly(_ item: Item) async -> CGRect? {
+    private nonisolated static func placeVisibly(_ item: Item, capturing: Bool) async -> (rect: CGRect?, expanded: Bool) {
+        var expandedOverflow = false
         let pid = AX.pid(item.element)
         let start = ProcessInfo.processInfo.systemUptime
         var previous = CGRect.zero
@@ -611,18 +648,18 @@ final class Enclosure {
             let rect = AX.frame(item.element)
             defer { previous = rect }
             if !rect.isEmpty, rect == previous {
-                if AX.isButton(of: pid, centeredIn: rect) { return rect }
+                if AX.isButton(of: pid, centeredIn: rect) { return (rect, expandedOverflow) }
                 // The host publishes an AX button before layout ends.
                 if !triedOverflow, ProcessInfo.processInfo.systemUptime - start >= 0.3 {
                     triedOverflow = true
-                    expandedOverflow = await Task.detached(priority: .userInitiated) { Overflow.expand() }.value
+                    expandedOverflow = Overflow.expand()
                     Diagnostics.log("Open: item at x=\(Int(rect.midX)) is out of reach; overflow expanded \(expandedOverflow)")
                 }
             }
-            try? await Task.sleep(for: .milliseconds(80))
+            try? await Task.sleep(for: .milliseconds(capturing ? 80 : 25))
         }
         Diagnostics.log("Open: item never became reachable (frame \(AX.frame(item.element)))")
-        return nil
+        return (nil, expandedOverflow)
     }
 
     private func press(_ item: Item, of group: Group) async throws {
@@ -630,18 +667,14 @@ final class Enclosure {
         let owners = Set([AX.pid(item.element)] + hosts.flatMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).map(\.processIdentifier)
         })
-        let previous = Self.windows(of: owners)
-        if group.isKilobat {
-            try await clickKilobat(item, of: group, owners: owners, previous: previous)
-            return
-        }
+        let previous = await Self.windows(of: owners)
         AXUIElementSetMessagingTimeout(item.element, 0.25)
-        let outcome = AX.press(item.element)
+        let outcome = await Task.detached(priority: .userInitiated) { AX.press(item.element) }.value
         // Native tracking menus can hold the AX reply until they close.
         var opened = Set<UInt32>()
         if outcome != .cannotComplete {
             for _ in 0..<5 {
-                opened = Self.windows(of: owners).subtracting(previous)
+                opened = await Self.windows(of: owners).subtracting(previous)
                 if !opened.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
             }
@@ -653,29 +686,6 @@ final class Enclosure {
             Diagnostics.log("Open \(group.id): AXPress opened nothing (\(outcome.rawValue)); left shown for a click")
             waitForClick(on: item, owners: owners, previous: previous)
         }
-    }
-
-    /// Kilobat's buttons ignore AXPress, so they still get a real click; the
-    /// pointer is put back afterwards.
-    private func clickKilobat(_ item: Item, of group: Group, owners: Set<pid_t>, previous: Set<UInt32>) async throws {
-        guard try await Inventory.clickWhenPlaced(item) else {
-            throw BarError("Kilobat’s button could not be reached on this menu bar.")
-        }
-        var opened = Set<UInt32>()
-        // A newly inserted item can take its first click before Kilobat
-        // attaches its popover.
-        for attempt in 0..<2 where opened.isEmpty {
-            for _ in 0..<12 {
-                opened = Self.windows(of: owners).subtracting(previous)
-                if !opened.isEmpty { break }
-                try await Task.sleep(for: .milliseconds(75))
-            }
-            if opened.isEmpty && attempt == 0 { _ = try await Inventory.clickWhenPlaced(item) }
-        }
-        guard !opened.isEmpty else {
-            throw BarError("Kilobat did not open its \(group.displayName) menu. The item was returned to Enclosure Bar.")
-        }
-        watchUntilClosed(owners: owners, previous: previous, opened: opened)
     }
 
     private func watchUntilClosed(owners: Set<pid_t>, previous: Set<UInt32>, opened: Set<UInt32>) {
@@ -694,14 +704,14 @@ final class Enclosure {
             while true {
                 try? await Task.sleep(for: .milliseconds(150))
                 guard !Task.isCancelled else { return }
-                let opened = Self.windows(of: owners).subtracting(previous)
+                let opened = await Self.windows(of: owners).subtracting(previous)
                 if !opened.isEmpty {
                     Diagnostics.log("Open: the item was clicked")
                     await Self.waitUntilClosed(owners: owners, previous: previous, opened: opened)
                     break
                 }
                 let now = ProcessInfo.processInfo.systemUptime
-                let rect = AX.frame(item.element)
+                let rect = await Task.detached { AX.frame(item.element) }.value
                 if let pointer = CGEvent(source: nil)?.location, !rect.isEmpty, rect.insetBy(dx: -2, dy: -4).contains(pointer) {
                     deadline = max(deadline, now + 1.5)
                 }
@@ -716,7 +726,7 @@ final class Enclosure {
         for tick in 0... {
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled else { return }
-            let now = windows(of: owners)
+            let now = await windows(of: owners)
             if tick < 8 { appeared.formUnion(now.subtracting(previous)) }
             if tick >= 8 && appeared.isDisjoint(with: now) { break }
         }
@@ -733,7 +743,7 @@ final class Enclosure {
         } catch { onError(error) }
     }
 
-    private static func windows(of owners: Set<pid_t>) -> Set<UInt32> {
+    private nonisolated static func windows(of owners: Set<pid_t>) async -> Set<UInt32> {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return Set(windows.compactMap { window in
             guard let owner = window[kCGWindowOwnerPID as String] as? pid_t, owners.contains(owner) else { return nil }

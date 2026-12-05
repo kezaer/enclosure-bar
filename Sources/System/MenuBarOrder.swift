@@ -89,16 +89,22 @@ enum MenuBarOrder {
     static func moveToStart(_ groups: Set<String>, hidden: Set<String>) throws {
         // Only the active display's bar lays items out; the others hold placeholders.
         let layout = try slotsPerDisplay().max { $0.count < $1.count } ?? []
-        let order = layout.filter(isReachable).map(\.id).filter { id in
-            let owner = String(id.prefix { $0 != "|" })
-            return groups.contains(owner) || !hidden.contains(owner)
-        }
-        let ids = order.filter { groups.contains(String($0.prefix { $0 != "|" })) }
-        guard !ids.isEmpty, ids != Array(order.prefix(ids.count)) else { return }
-        _ = try apply(shown: ids + order.filter { !ids.contains($0) }, moved: Set(ids), appearing: [], names: [:])
+        func owner(of slot: BarSlot) -> String { String(slot.id.prefix { $0 != "|" }) }
+        let targets = layout.filter { groups.contains(owner(of: $0)) }
+        guard let lastTarget = targets.last else { return }
+        // Only the first reachable outsider to the left can require a move.
+        // Leave the rest of the bar alone, including unresponsive apps.
+        guard let anchor = layout.first(where: { slot in
+            slot.rect.midX < lastTarget.rect.midX && !groups.contains(owner(of: slot))
+                && !hidden.contains(owner(of: slot)) && isReachable(slot)
+        }) else { return }
+        let reachable = targets.filter(isReachable)
+        guard reachable.contains(where: { $0.rect.midX > anchor.rect.midX }) else { return }
+        let ids = reachable.map(\.id)
+        try move(shown: ids + [anchor.id], moved: Set(ids), appearing: [], names: [:])
     }
 
-    static func apply(shown: [String], moved: Set<String>, appearing: Set<String>, names: [String: String]) throws -> [String] {
+    private static func move(shown: [String], moved: Set<String>, appearing: Set<String>, names: [String: String]) throws {
         let pending = moved.intersection(shown)
         Diagnostics.log("Reorder \(pending.sorted()) within \(shown)")
         var placed = Set(shown).subtracting(pending)
@@ -163,6 +169,10 @@ enum MenuBarOrder {
             }
             placed.insert(id)
         }
+    }
+
+    static func apply(shown: [String], moved: Set<String>, appearing: Set<String>, names: [String: String]) throws -> [String] {
+        try move(shown: shown, moved: moved, appearing: appearing, names: names)
         var order = try slotsPerDisplay().first?.map(\.id) ?? []
         if !appearing.isSubset(of: order) {
             let owners = Set(appearing.map(ownerID))

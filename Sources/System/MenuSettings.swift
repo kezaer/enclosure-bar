@@ -12,7 +12,7 @@ struct SettingIndex {
 
     private static let systemKeys = ["com.apple.campo": "spotlight", "com.apple.TextInputMenuAgent": "textInput"]
 
-    private static func systemKey(for group: Group) -> String? {
+    fileprivate static func systemKey(for group: Group) -> String? {
         guard group.isSystemExtra || systemKeys[group.id] != nil else { return nil }
         let suffix = systemKeys[group.id] ?? String(group.id.dropFirst("com.apple.menuextra.".count))
         return "controlcenter-\(suffix)-id".lowercased()
@@ -49,20 +49,26 @@ enum MenuSettings {
             let nodes = AX.children(element)
             if AX.role(element) == "AXScrollArea" {
                 let groups = nodes.filter { AX.role($0) == "AXGroup" }
-                guard groups.contains(where: { AX.children($0).contains { AX.string($0, "AXIdentifier") == "autohide-menubar" } }) else { return nil }
+                var foundPane = false
                 var switches = [String: [AXUIElement]]()
                 var modes = [String: AXUIElement]()
                 for group in groups {
-                    for popup in AX.children(group) where AX.role(popup) == "AXPopUpButton" {
-                        let key = AX.string(popup, "AXIdentifier").lowercased()
-                        if key.hasPrefix("controlcenter-") { modes[key] = popup }
-                    }
-                    for box in AX.children(group) where AX.role(box) == "AXCheckBox" {
-                        var key = AX.string(box, "AXIdentifier")
-                        if key.isEmpty, let label = AX.element(box, "AXTitleUIElement") { key = AX.string(label, "AXValue") }
-                        if !key.isEmpty { switches[key.lowercased(), default: []].append(box) }
+                    for child in AX.children(group) {
+                        let values = AX.attributes(child, ["AXRole", "AXIdentifier"])
+                        let role = values["AXRole"] as? String
+                        var key = (values["AXIdentifier"] as? String ?? "").lowercased()
+                        if key == "autohide-menubar" { foundPane = true }
+                        if role == "AXPopUpButton", key.hasPrefix("controlcenter-") {
+                            modes[key] = child
+                        } else if role == "AXCheckBox" {
+                            if key.isEmpty, let label = AX.element(child, "AXTitleUIElement") {
+                                key = AX.string(label, "AXValue").lowercased()
+                            }
+                            if !key.isEmpty { switches[key, default: []].append(child) }
+                        }
                     }
                 }
+                guard foundPane else { return nil }
                 return SettingIndex(switches: switches, modes: modes)
             }
             for child in nodes.reversed() where ["AXGroup", "AXSplitGroup", "AXScrollArea"].contains(AX.role(child)) {
@@ -112,7 +118,50 @@ enum MenuSettings {
         if let pane = windows.lazy.compactMap({ button(in: $0, depth: 0) }).first { AX.press(pane) }
     }
 
-    @MainActor static func load() async throws -> SettingIndex {
+    @MainActor private static var lastIndex: SettingIndex?
+    @MainActor private static var warming: Task<Void, Never>?
+
+    /// Opening a hidden pane can overlap the time spent choosing an item.
+    /// Leave an already running Settings app on the user's chosen pane.
+    @MainActor static func prepare() {
+        guard warming == nil, Permissions.accessibility else { return }
+        let needsLaunch = app == nil
+        guard needsLaunch || lastIndex == nil else { return }
+        warming = Task {
+            defer { warming = nil }
+            if needsLaunch, app == nil, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = false
+                config.hides = true
+                _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: url, configuration: config)
+            }
+            lastIndex = await Task.detached(priority: .utility) { read() }.value
+        }
+    }
+
+    @MainActor static func load(for groups: [Group] = []) async throws -> SettingIndex {
+        if let warming { await warming.value }
+        if !groups.isEmpty, let lastIndex, let pid = app?.processIdentifier {
+            let valid = await Task.detached(priority: .userInitiated) {
+                groups.allSatisfy { group in
+                    guard let key = SettingIndex.systemKey(for: group), let box = lastIndex.control(for: group),
+                          AX.pid(box) == pid else { return false }
+                    let fields = AX.attributes(box, ["AXRole", "AXIdentifier", "AXValue"])
+                    guard fields["AXRole"] as? String == "AXCheckBox",
+                          (fields["AXIdentifier"] as? String)?.lowercased() == key,
+                          fields["AXValue"] is NSNumber else { return false }
+                    guard let popup = lastIndex.mode(for: group) else { return true }
+                    return AX.string(popup, "AXIdentifier").lowercased() == key && AX.role(popup) == "AXPopUpButton"
+                }
+            }.value
+            if valid { return lastIndex }
+        }
+        let index = try await readPane()
+        lastIndex = index
+        return index
+    }
+
+    @MainActor private static func readPane() async throws -> SettingIndex {
         guard Permissions.accessibility else { throw BarError(AX.permissionHint) }
         if let current = await Task.detached(priority: .userInitiated, operation: { read() }).value { return current }
         guard let settingsApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
@@ -120,7 +169,7 @@ enum MenuSettings {
         }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
-        config.hides = app == nil
+        config.hides = app?.isHidden ?? true
         _ = try await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
         // System Settings can be slow or busy (for example while the user grants a
         // permission in it, or on a new Mac still indexing): click its sidebar
@@ -131,7 +180,7 @@ enum MenuSettings {
             if attempt == 24 || attempt == 70 { _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config) }
             // After a macOS update System Settings can keep running with no
             // window at all, and asking it for the pane again does nothing.
-            if attempt == 40, let stuck = app, windows.isEmpty {
+            if attempt == 40, let stuck = app, await Task.detached(operation: { windows.isEmpty }).value {
                 Diagnostics.log("System Settings has no window; restarting it")
                 await restart(stuck)
                 _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
@@ -158,7 +207,7 @@ enum MenuSettings {
         return value.boolValue
     }
 
-    @MainActor static func set(_ box: AXUIElement, on: Bool) async throws {
+    static func set(_ box: AXUIElement, on: Bool) async throws {
         guard try isOn(box) != on else { return }
         // A busy System Settings, such as right after it opens, answers after the
         // messaging timeout: the press still lands, so wait for the switch to move.
@@ -178,28 +227,33 @@ enum MenuSettings {
     /// Choices of an "Always Show / Show When Active" menu, in its order.
     enum ShowMode: Int { case always = 0, whenActive = 1 }
 
-    /// Reads the menu's current choice by opening it; nil when it isn't such
-    /// a menu (two choices) or can't be read. Titles are localized, so the
-    /// choice is told by its place and checkmark.
-    @MainActor static func showMode(_ popup: AXUIElement) async -> ShowMode? {
-        await withModeMenu(popup) { items in
-            items.firstIndex { !AX.string($0, "AXMenuItemMarkChar").isEmpty }.flatMap(ShowMode.init)
-        }
-    }
-
-    /// Chooses a mode in the menu and waits for System Settings to show it.
-    @MainActor static func setShowMode(_ popup: AXUIElement, _ mode: ShowMode) async throws {
+    /// Reads the checked choice and selects its replacement in the same menu.
+    /// Record a temporary change before pressing so it can be restored after a crash.
+    @discardableResult
+    static func setShowMode(_ popup: AXUIElement, _ mode: ShowMode,
+                            beforeTemporaryChange: (() async -> Void)? = nil) async throws -> Bool {
         let before = AX.string(popup, "AXValue")
-        let pressed = await withModeMenu(popup) { items -> Bool in
-            guard !AX.string(items[mode.rawValue], "AXMenuItemMarkChar").isEmpty else {
-                return AX.press(items[mode.rawValue]) == .success
+        enum Selection { case unchanged, pressed(AXError) }
+        let selection = await withModeMenu(popup) { items -> Selection? in
+            if !AX.string(items[mode.rawValue], "AXMenuItemMarkChar").isEmpty { return .unchanged }
+            if let beforeTemporaryChange {
+                guard !AX.string(items[ShowMode.whenActive.rawValue], "AXMenuItemMarkChar").isEmpty else { return .unchanged }
+                await beforeTemporaryChange()
             }
-            return false
+            return .pressed(AX.press(items[mode.rawValue]))
         }
-        guard let pressed else { throw BarError("System Settings could not change the Menu Bar setting.") }
-        guard pressed else { return }
+        guard let selection else {
+            // Some macOS switches have no active mode menu.
+            if beforeTemporaryChange != nil { return false }
+            throw BarError("System Settings could not change the Menu Bar setting.")
+        }
+        guard case let .pressed(result) = selection else { return false }
+        guard result == .success || result == .cannotComplete else {
+            throw BarError("System Settings could not select the Menu Bar setting.")
+        }
         for _ in 0..<25 {
-            if AX.string(popup, "AXValue") != before { return }
+            let value = AX.string(popup, "AXValue")
+            if !value.isEmpty && value != before { return true }
             try await Task.sleep(for: .milliseconds(80))
         }
         Diagnostics.log("Show When Active menu did not change after choosing \(mode)")
@@ -208,7 +262,7 @@ enum MenuSettings {
 
     /// Opens the popup, hands its items to `body`, and closes it again unless
     /// `body` chose one. Nil when the menu didn't open or isn't two choices.
-    @MainActor private static func withModeMenu<T>(_ popup: AXUIElement, _ body: ([AXUIElement]) -> T?) async -> T? {
+    private static func withModeMenu<T>(_ popup: AXUIElement, _ body: ([AXUIElement]) async -> T?) async -> T? {
         guard AX.attribute(popup, "AXEnabled") as? Bool == true else { return nil }
         AXUIElementSetMessagingTimeout(popup, 1)
         let result = AX.press(popup)
@@ -221,7 +275,7 @@ enum MenuSettings {
         }
         guard let menu else { return nil }
         let items = AX.children(menu).filter { AX.role($0) == "AXMenuItem" }
-        let value = items.count == 2 ? body(items) : nil
+        let value = items.count == 2 ? await body(items) : nil
         if AX.children(popup).contains(where: { AX.role($0) == "AXMenu" }) {
             AXUIElementPerformAction(menu, "AXCancel" as CFString)
         }

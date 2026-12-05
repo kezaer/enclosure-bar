@@ -34,6 +34,7 @@ enum Inventory {
                       let owner = app.bundleIdentifier else { continue }
                 guard owners?.contains(owner) != false else { continue }
                 // One remote message per item, including when an app stops answering AX.
+                AXUIElementSetMessagingTimeout(e, 0.25)
                 let values = AX.attributes(e, ["AXIdentifier", "AXDescription", "AXTitle", "AXFrame"])
                 let identifier = values["AXIdentifier"] as? String ?? ""
                 let isSystemItem = owner == agentID
@@ -115,11 +116,28 @@ enum Inventory {
         return group.items.isEmpty ? nil : group
     }
 
-    static func inventoryIncludingConcealed() throws -> [String: LiveGroup] {
+    static func inventoryIncludingConcealed() async throws -> [String: LiveGroup] {
         var result = try read(includeOwn: true)
-        for app in NSWorkspace.shared.runningApplications {
-            guard let id = app.bundleIdentifier, result[id] == nil, let extra = nativeExtras(of: app) else { continue }
-            result[id] = extra
+        let candidates = NSWorkspace.shared.runningApplications.filter {
+            guard let id = $0.bundleIdentifier else { return false }
+            return result[id] == nil && !id.hasPrefix("com.apple.") && $0.activationPolicy != .prohibited
+        }
+        // Independent processes can answer concurrently. Keep a bound on
+        // outstanding AX requests and preserve workspace order for duplicate IDs.
+        let workers = min(4, candidates.count)
+        var extras = [(Int, LiveGroup)]()
+        await withTaskGroup(of: [(Int, LiveGroup)].self) { tasks in
+            for offset in 0..<workers {
+                tasks.addTask {
+                    stride(from: offset, to: candidates.count, by: workers).compactMap { i in
+                        nativeExtras(of: candidates[i]).map { (i, $0) }
+                    }
+                }
+            }
+            for await batch in tasks { extras.append(contentsOf: batch) }
+        }
+        for (_, group) in extras.sorted(by: { $0.0 < $1.0 }) where result[group.record.id] == nil {
+            result[group.record.id] = group
         }
         return result
     }
@@ -127,8 +145,10 @@ enum Inventory {
     /// An AppKit status menu often remains reachable in its owning app while its
     /// host view is hidden. Pressing it opens the native menu in place.
     static func nativeMenu(for group: Group, glyph: Glyph) -> AXUIElement? {
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).first,
-              let bar = AX.element(AXUIElementCreateApplication(app.processIdentifier), "AXExtrasMenuBar") else { return nil }
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).first else { return nil }
+        let owner = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(owner, 0.12)
+        guard let bar = AX.element(owner, "AXExtrasMenuBar") else { return nil }
         let items = AX.children(bar)
         let item: AXUIElement?
         if items.count == 1 && group.glyphs.count == 1 {
@@ -141,39 +161,6 @@ enum Inventory {
         }
         guard let item, AX.children(item).contains(where: { AX.role($0) == "AXMenu" }) else { return nil }
         return item
-    }
-
-    /// Clicks the item with the real pointer, for items that ignore AXPress
-    /// (Kilobat's), then puts the pointer back where it was.
-    @MainActor static func clickWhenPlaced(_ item: Item) async throws -> Bool {
-        let pid = AX.pid(item.element)
-        let origin = CGEvent(source: nil)?.location
-        var moved = false
-        defer { if moved, let origin { Mouse.move(to: origin) } }
-        try await Task.sleep(for: .milliseconds(450))
-        var previous = CGRect.zero
-        // The host publishes an AX button before layout ends.
-        for _ in 0..<16 {
-            try await Task.sleep(for: .milliseconds(90))
-            let rect = AX.frame(item.element)
-            defer { previous = rect }
-            guard !rect.isEmpty, rect == previous, AX.isButton(of: pid, centeredIn: rect),
-                  let hit = AX.hitTest(CGPoint(x: rect.midX, y: rect.midY)) else { continue }
-            let point = CGPoint(x: rect.midX, y: rect.midY)
-            // Re-enter the status item so SwiftUI-based items register the hover.
-            moved = true
-            Mouse.move(to: CGPoint(x: point.x, y: rect.maxY + 20))
-            try await Task.sleep(for: .milliseconds(50))
-            Mouse.move(to: point)
-            try await Task.sleep(for: .milliseconds(60))
-            guard AX.frame(item.element) == rect, let finalHit = AX.hitTest(point), CFEqual(hit, finalHit) else { continue }
-            Mouse.post(.leftMouseDown, at: point)
-            try? await Task.sleep(for: .milliseconds(60))
-            Mouse.post(.leftMouseUp, at: point)
-            try? await Task.sleep(for: .milliseconds(60))
-            return true
-        }
-        return false
     }
 
     static func snapshot(_ item: Item, afterPlacement: Bool = false, settledFrame: CGRect? = nil) async -> Glyph {
@@ -210,5 +197,4 @@ enum Mouse {
         event.post(tap: .cghidEventTap)
     }
 
-    static func move(to point: CGPoint) { post(.mouseMoved, at: point) }
 }

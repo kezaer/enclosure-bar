@@ -24,10 +24,10 @@ The allow-list approach and its limits were measured and documented by [Hidden B
 A status item's menu is drawn by its own app and anchored to its button, so a hidden item is briefly shown, pressed through Accessibility (AXPress), and hidden again once its menu closes (`Enclosure.open`). For apps that still expose their AppKit status menu, it is pressed directly instead. Details:
 
 - An app that isn't running is launched first; the pill lists every hidden app.
-- Some of macOS's items (Sound, Focus, Display, Now Playing, Timer…) have an "Always Show / Show When Active" menu beside their switch. Set to Show When Active, the item stays out of the bar when its switch turns on, so it is set to Always Show for the reveal and back before it hides. `SavedState.showWhenActive` records it first, so a crash is undone at the next hide or quit. The menu's titles are localized; its choice is read by position and checkmark (`MenuSettings.showMode`).
+- Some of macOS's items (Sound, Focus, Display, Now Playing, Timer…) have an "Always Show / Show When Active" menu beside their switch. Set to Show When Active, the item stays out of the bar when its switch turns on, so it is set to Always Show for the reveal and back before it hides. `SavedState.showWhenActive` records it first, so a crash is undone at the next hide or quit. Enclosure Bar reads the current choice by position and checkmark, then selects the replacement in the same menu (`MenuSettings.setShowMode`).
 - The pill keeps a spinner on the item until its menu opens. macOS's own items appear within a fraction of a second once shown, so their wait gives up after 3 s (10 s for apps, 15 s for one just launched).
 - An item that lands behind macOS's « overflow is shown by expanding the overflow, which is collapsed again when the item hides.
-- Enclosure Bar never moves the pointer for this, except for Kilobat's buttons, which ignore AXPress: they get a real click and the pointer is put back. An item that opens nothing on AXPress stays shown for 10 s (longer while the pointer is on it) for the user to click.
+- Opening an item leaves the pointer in place. If AXPress opens nothing, including for Kilobat's buttons, the item stays visible for 10 s so the user can click it. Hovering over the item extends the wait.
 
 ## Reading the menu bar
 

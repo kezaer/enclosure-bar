@@ -8,6 +8,10 @@ enum Diagnostics {
 
     static var recent: [String] { lock.withLock { entries } }
 
+    static func duration(_ operation: String, since start: TimeInterval) {
+        log(String(format: "%@ %.1f ms", operation, (ProcessInfo.processInfo.systemUptime - start) * 1000))
+    }
+
     static func log(_ message: @autoclosure () -> String) {
         let line = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second().secondFraction(.fractional(3))) + "  " + message()
         lock.withLock {
@@ -45,7 +49,7 @@ enum Diagnostics {
         add()
         add("Order Settings shows (left to right):")
         do {
-            let live = try Inventory.inventoryIncludingConcealed()
+            let live = try await Inventory.inventoryIncludingConcealed()
             let slots = MenuBarOrder.slots(in: live)
             for slot in slots {
                 add("  \(slot.id)  x=\(Int(slot.rect.minX)) w=\(Int(slot.rect.width)) y=\(Int(slot.rect.minY))  reachable \(yes(AX.isButton(of: AX.pid(slot.item.element), centeredIn: slot.rect)))")

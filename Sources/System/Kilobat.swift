@@ -52,7 +52,7 @@ enum Kilobat {
     /// `capturingFirst`, also the vanishing item's image.
     @MainActor static func setButton(_ key: String, shown on: Bool, capturingFirst capture: Bool = false) async throws -> (item: Item?, glyph: Glyph?) {
         precondition(!(capture && on), "Only a disappearing button can be captured beforehand.")
-        let before = try Inventory.read()[owner]?.items ?? []
+        let before = try await Task.detached(priority: .userInitiated) { try Inventory.read(owners: [owner])[owner]?.items ?? [] }.value
         var images = [Glyph]()
         if capture {
             for item in before { images.append(await Inventory.snapshot(item, afterPlacement: true)) }
@@ -61,7 +61,7 @@ enum Kilobat {
         guard isRunning else { return (nil, nil) }
         for _ in 0..<25 {
             try await Task.sleep(for: .milliseconds(90))
-            let after = try Inventory.read()[owner]?.items ?? []
+            let after = try await Task.detached(priority: .userInitiated) { try Inventory.read(owners: [owner])[owner]?.items ?? [] }.value
             let (reference, candidates) = on ? (before, after) : (after, before)
             let changes = candidates.enumerated().filter { entry in
                 !reference.contains { CFEqual($0.element, entry.element.element) }
