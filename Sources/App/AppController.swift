@@ -7,6 +7,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let preferences = Preferences.shared
     private let menu = NSMenu()
     private let pauseItem = NSMenuItem(title: "Pause Enclosure Bar", action: #selector(togglePaused), keyEquivalent: "")
+    private let iconItem = NSMenuItem(title: "Hide Menu Bar Icon", action: #selector(toggleStatusIcon), keyEquivalent: "")
     private lazy var pill = PillPanel(
         open: { [weak self] entry in self?.open(entry) },
         openSettings: { [weak self] in self?.openSettings() })
@@ -125,12 +126,15 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Hide Menu Bar Icon", action: #selector(hideStatusIcon), keyEquivalent: "").target = self
+        iconItem.target = self
+        menu.addItem(iconItem)
         menu.addItem(.separator())
         pauseItem.target = self
         menu.addItem(pauseItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
+        // The same options on a right-click in Enclosure Bar, for when the icon is hidden.
+        pill.menu = menu
 
         preferences.onChange = { [weak self] in self?.applyPreferences() }
         preferences.onPauseChange = { [weak self] in self?.pauseChanged() }
@@ -178,17 +182,23 @@ final class AppController: NSObject, NSApplicationDelegate {
         statusItem.button?.image = preferences.iconStyle.image
         statusItem.length = preferences.iconStyle.itemLength
         statusItem.isVisible = preferences.showsStatusIcon
+        iconItem.title = preferences.showsStatusIcon ? "Hide Menu Bar Icon" : "Show Menu Bar Icon"
     }
 
     @objc private func checkForUpdates() { Updater.shared.checkForUpdates() }
 
-    @objc private func hideStatusIcon() {
+    @objc private func toggleStatusIcon() {
+        pill.hide()
+        if preferences.showsStatusIcon { hideStatusIcon() } else { preferences.showsStatusIcon = true }
+    }
+
+    private func hideStatusIcon() {
         preferences.showsStatusIcon = false
         let skipKey = "SkipHiddenIconNotice"
         guard !UserDefaults.standard.bool(forKey: skipKey) else { return }
         let alert = NSAlert()
         alert.messageText = "Menu Bar Icon Hidden"
-        alert.informativeText = "Open Enclosure Bar by clicking an empty spot in the menu bar or pressing ⌥Space. To show the icon again, click the settings button at the end of Enclosure Bar and turn on Menu bar icon."
+        alert.informativeText = "Open Enclosure Bar by clicking an empty spot in the menu bar or pressing ⌥Space. To show the icon again, right-click Enclosure Bar and choose Show Menu Bar Icon."
         alert.addButton(withTitle: "OK")
         alert.showsSuppressionButton = true
         EBActivateApp()

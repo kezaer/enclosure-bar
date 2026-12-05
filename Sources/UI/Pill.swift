@@ -24,6 +24,12 @@ final class PillPanel {
 
     var isVisible: Bool { panel.isVisible }
 
+    /// Shown on a right-click anywhere in the pill.
+    var menu: NSMenu? {
+        get { host.menu }
+        set { host.menu = newValue }
+    }
+
     init(open: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void) {
         panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .popUpMenu

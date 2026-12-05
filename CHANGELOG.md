@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.6
+
+- Right-click Enclosure Bar for the same options as the menu bar icon: Settings, Check for Updates, show or hide the menu bar icon, Pause and Quit. With the icon hidden, this is the quickest way to reach them.
+
 ## 1.1.5
 
 - Apps you launch or quit while Settings is open now appear in or leave the rows on their own, a moment after their icon shows up in the menu bar.
