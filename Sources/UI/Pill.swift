@@ -24,7 +24,11 @@ final class PillPanel {
     private let panel: Panel
     private let host: NSHostingView<PillView>
 
+    private var displayedGroups: [Group]?
+    private var layoutArea: NSRect?
+
     var isVisible: Bool { panel.isVisible }
+    var wantsPreviews: Bool { panel.isVisible && model.opening == nil }
 
     /// Shown on a right-click anywhere in the pill.
     var menu: NSMenu? {
@@ -37,6 +41,7 @@ final class PillPanel {
         panel.level = .popUpMenu
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.animationBehavior = .none
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -47,6 +52,9 @@ final class PillPanel {
     }
 
     func update(groups: [Group]) {
+        guard groups != displayedGroups else { return }
+        displayedGroups = groups
+        layoutArea = nil
         model.entries = groups.flatMap { group in
             group.glyphs.indices.map { index in
                 let glyph = group.glyphs[index]
@@ -58,6 +66,8 @@ final class PillPanel {
     }
 
     func layout(in area: NSRect) -> NSPanel {
+        if layoutArea == area { return panel }
+        layoutArea = area
         let maxWidth = area.width - 2 * UILayout.Pill.screenInset
 
         model.scrolls = false
@@ -81,15 +91,17 @@ final class PillPanel {
         let wasVisible = panel.isVisible
         let panel = layout(in: screen.visibleFrame)
         guard !wasVisible else { return }
-        panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         // With Keyboard navigation on, AppKit focuses the first button and draws
         // its focus ring.
         panel.makeFirstResponder(nil)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.14
-            panel.animator().alphaValue = 1
-        }
+
+    }
+
+    func prepare(groups: [Group]) {
+        guard !isVisible, !groups.isEmpty, let screen = NSScreen.main else { return }
+        update(groups: groups)
+        layout(in: screen.visibleFrame).displayIfNeeded()
     }
 
     func refresh(groups: [Group]) {

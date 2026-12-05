@@ -5,31 +5,47 @@ import SwiftUI
 final class SettingsWindow: NSObject, NSWindowDelegate {
     private let model = SettingsModel()
     private var window: NSWindow?
+    private var preparedArea: CGRect?
     private var previewTask: Task<Void, Never>?
+
+    private var appChangesTask: Task<Void, Never>?
+    private var waitingForApps = Set<String>()
 
     var cancelOpening: (() -> Void)?
 
-    func show(cached: SettingsContents?, diagnostics: @escaping () async -> String) {
+    func prepare(cached: SettingsContents?) {
+        guard window == nil else { return }
+        model.isReloading = true
+        if let cached { model.loadPreview(cached) }
+        model.maxWidth = max(UILayout.Settings.minWidth, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
+        model.refreshPermissions()
         let window = Self.makeWindow(model: model)
         window.delegate = self
         self.window = window
+        window.centerOnActiveScreen()
+        preparedArea = NSScreen.main?.visibleFrame
+        window.displayIfNeeded()
+    }
+
+    func show(cached: SettingsContents?, diagnostics: @escaping () async -> String) {
+        prepare(cached: cached)
+        guard let window else { return }
         model.onDone = { [weak self, weak window] in
-            self?.cancelOpening?()
+            if self?.model.pending == 0 { self?.cancelOpening?() }
             self?.previewTask?.cancel()
             window?.orderOut(nil)
             if let self { DockPresence.hide(for: self) }
         }
         model.maxWidth = max(UILayout.Settings.minWidth, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
         model.makeDiagnostics = diagnostics
-        model.refreshPermissions()
-        if let cached { model.load(cached) }
-        model.isReloading = true
-        window.centerOnActiveScreen()
+        if preparedArea != NSScreen.main?.visibleFrame { window.centerOnActiveScreen() }
         DockPresence.show(for: self)
         bringForward()
     }
 
     func dismiss() {
+        appChangesTask?.cancel()
+        deferredRefresh?.cancel()
         previewTask?.cancel()
         window?.orderOut(nil)
         DockPresence.hide(for: self)
@@ -38,7 +54,41 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var wantsPreviews: Bool { !model.isClosing && model.pending == 0 }
 
     func appsChanged(launched: [String], quit: Bool) {
-        model.appsChanged(launched: launched, quit: quit)
+        let known = Set(model.items.values.map(\.groupID))
+        let new = Set(launched).subtracting(known)
+        guard !model.isClosing, !new.isEmpty || quit else { return }
+        waitingForApps.formUnion(new)
+        appChangesTask?.cancel()
+        if quit { queueAppRefresh() }
+        appChangesTask = Task {
+            let deadline = ProcessInfo.processInfo.systemUptime + 5
+            while !waitingForApps.isEmpty, !Task.isCancelled {
+                let targets = waitingForApps
+                let arrived = await Task.detached(priority: .utility) {
+                    var found = Set((try? Inventory.read(owners: targets))?.keys.map { $0 } ?? [])
+                    for id in targets.subtracting(found) {
+                        if NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { Inventory.nativeExtras(of: $0) != nil }) {
+                            found.insert(id)
+                        }
+                    }
+                    return found
+                }.value
+                guard !Task.isCancelled, !model.isClosing else { return }
+                if !arrived.isEmpty {
+                    waitingForApps.subtract(arrived)
+                    queueAppRefresh()
+                }
+                if ProcessInfo.processInfo.systemUptime >= deadline {
+                    waitingForApps.removeAll()
+                    break
+                }
+                if !waitingForApps.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+            }
+        }
+    }
+
+    private func queueAppRefresh() {
+        model.events.continuation.yield(.reloadRows(quiet: true, attempts: 0) { _ in true })
     }
 
     func refreshHiddenIcons(from groups: [Group]) {
@@ -61,8 +111,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
              apply: (SettingsChoice) async throws -> [String],
              reload: () async throws -> SettingsContents,
              previews: @escaping (SettingsContents, @escaping (String, NSImage) -> Void) async -> Void) async throws {
-        guard let window, !model.isClosing else { return }
-        model.isReloading = false
+        guard let window, !model.isClosing || model.pending > 0 else { return }
         func refreshIcons(_ contents: SettingsContents) {
             previewTask?.cancel()
             previewTask = Task { [model] in
@@ -72,8 +121,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 }
             }
         }
-        model.load(contents)
-        refreshIcons(contents)
+        model.reconcile(contents)
+        if !model.isClosing { refreshIcons(contents) }
 
         for await event in model.events.stream {
             switch event {
@@ -86,7 +135,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                 } catch { model.showError(error.localizedDescription) }
 
             case let .reloadRows(quiet, attempts, isSettled):
-                guard !model.isClosing, model.pending == 0 else { continue }
+                guard !model.isClosing else { continue }
+                if quiet, model.pending > 0 || model.drag != nil {
+                    refreshAfterInteraction()
+                    continue
+                }
+                guard model.pending == 0 else { continue }
                 if !quiet { model.isReloading = true }
                 defer { if !quiet { model.isReloading = false } }
                 do {
@@ -98,7 +152,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                         contents = try await reload()
                     }
                     // Don't pull rows out from under an edit or a drag started meanwhile.
-                    guard model.pending == 0, model.drag == nil else { continue }
+                    guard model.pending == 0, model.drag == nil else {
+                        if quiet { refreshAfterInteraction() }
+                        continue
+                    }
                     model.load(contents)
                     refreshIcons(contents)
                 } catch {
@@ -133,12 +190,27 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    private var deferredRefresh: Task<Void, Never>?
+
+    private func refreshAfterInteraction() {
+        guard deferredRefresh == nil else { return }
+        deferredRefresh = Task {
+            defer { deferredRefresh = nil }
+            while model.pending > 0 || model.drag != nil {
+                guard !model.isClosing, !Task.isCancelled else { return }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+            if !model.isClosing { queueAppRefresh() }
+        }
+    }
+
     static func makeWindow(model: SettingsModel) -> NSWindow {
         let controller = NSHostingController(rootView: SettingsView(model: model))
         controller.sizingOptions = [.preferredContentSize]
         let window = NSWindow(contentViewController: controller)
         window.title = "Enclosure Bar"
         window.styleMask = [.titled, .closable]
+        window.animationBehavior = .none
         window.isReleasedWhenClosed = false
         return window
     }
@@ -151,7 +223,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func finish() { model.finish() }
 
-    func windowDidBecomeKey(_ notification: Notification) { model.refreshPermissions() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        Task { if !model.isClosing { model.refreshPermissions() } }
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         model.finish()

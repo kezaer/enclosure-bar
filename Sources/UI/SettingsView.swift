@@ -40,7 +40,6 @@ private struct RowCard: View {
 
     private var ids: [String] { model.ids(in: row) }
     private var isTarget: Bool { model.drag?.target == row && model.drag?.refused == false }
-    /// The first open reads the whole menu bar before any tile can show.
     private var isLoading: Bool { ids.isEmpty && model.isReloading }
 
     var body: some View {
@@ -312,19 +311,23 @@ private struct Footer: View {
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let lines = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+    func makeCache(subviews: Subviews) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
+        let lines = arrange(width: proposal.width ?? .infinity, sizes: cache)
         let width = lines.map(\.width).max() ?? 0
         let height = lines.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, lines.count - 1))
         return CGSize(width: proposal.width ?? width, height: height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) {
         var y = bounds.minY
-        for line in arrange(width: bounds.width, subviews: subviews) {
+        for line in arrange(width: bounds.width, sizes: cache) {
             var x = bounds.minX
             for index in line.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = cache[index]
                 subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2), proposal: .unspecified)
                 x += size.width + spacing
             }
@@ -338,18 +341,17 @@ struct FlowLayout: Layout {
         var height: CGFloat = 0
     }
 
-    private func arrange(width: CGFloat, subviews: Subviews) -> [Line] {
+    private func arrange(width: CGFloat, sizes: [CGSize]) -> [Line] {
         var lines = [Line()]
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+        for (index, size) in sizes.enumerated() {
             if !lines[lines.count - 1].indices.isEmpty && lines[lines.count - 1].width + spacing + size.width > width {
                 lines.append(Line())
             }
-            var line = lines[lines.count - 1]
-            line.width += (line.indices.isEmpty ? 0 : spacing) + size.width
-            line.height = max(line.height, size.height)
-            line.indices.append(index)
-            lines[lines.count - 1] = line
+            let last = lines.count - 1
+            let gap = lines[last].indices.isEmpty ? 0 : spacing
+            lines[last].width += gap + size.width
+            lines[last].height = max(lines[last].height, size.height)
+            lines[last].indices.append(index)
         }
         return lines.filter { !$0.indices.isEmpty }
     }

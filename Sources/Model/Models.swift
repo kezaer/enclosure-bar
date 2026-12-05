@@ -1,6 +1,6 @@
 import AppKit
 
-struct Glyph: Codable {
+struct Glyph: Codable, Equatable {
     let itemID: String
     let label: String
     let snapshot: Data?
@@ -43,7 +43,7 @@ enum HidingMechanism {
     case kilobat
 }
 
-struct Group: Codable {
+struct Group: Codable, Equatable {
     let id: String
     let name: String
     let settingsNames: [String]

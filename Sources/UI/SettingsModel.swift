@@ -27,6 +27,26 @@ struct SettingsContents {
     var observedAt = ProcessInfo.processInfo.systemUptime
 }
 
+/// Only replay an edit made against cached tiles if its source, neighbors,
+/// groups and locks still have the same meaning in the live menu bar.
+private struct EditableRows: Equatable {
+    struct Tile: Equatable {
+        let id: String
+        let group: String
+        let lockReason: String?
+    }
+    let hidden: [Tile]
+    let shown: [Tile]
+
+    init(_ contents: SettingsContents) {
+        let tiles = contents.items.map { Tile(id: $0.id, group: $0.groupID, lockReason: $0.lockReason) }
+        let byGroup = Dictionary(grouping: tiles, by: \.group)
+        hidden = contents.hiddenGroups.flatMap { byGroup[$0] ?? [] }
+        let selected = Set(contents.hiddenGroups)
+        shown = tiles.filter { !selected.contains($0.group) }
+    }
+}
+
 struct SettingsChoice {
     /// Each hidden group once, in row order.
     let hiddenGroups: [String]
@@ -112,9 +132,36 @@ final class SettingsModel {
 
     func load(_ contents: SettingsContents) {
         items = Dictionary(contents.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        hidden = contents.hiddenGroups.flatMap { group in contents.items.filter { $0.groupID == group }.map(\.id) }
-        shown = contents.items.map(\.id).filter { !hidden.contains($0) }
+        let byGroup = Dictionary(grouping: contents.items, by: \.groupID)
+        hidden = contents.hiddenGroups.flatMap { byGroup[$0]?.map(\.id) ?? [] }
+        let hiddenIDs = Set(hidden)
+        shown = contents.items.map(\.id).filter { !hiddenIDs.contains($0) }
         if let notice = contents.notice { error = notice }
+    }
+
+    @ObservationIgnored private var cachedRows: EditableRows?
+
+    func loadPreview(_ contents: SettingsContents) {
+        load(contents)
+        cachedRows = EditableRows(contents)
+        isReloading = contents.items.isEmpty
+    }
+
+    func reconcile(_ contents: SettingsContents) {
+        defer { cachedRows = nil }
+        isReloading = false
+        if let cachedRows, pending > 0 || drag != nil {
+            if cachedRows == EditableRows(contents) {
+                updateIcons(from: contents)
+                if let notice = contents.notice { error = notice }
+                return
+            }
+            generation += 1
+            pending = 0
+            drag = nil
+            notice = "The menu bar changed. Choose the item again."
+        }
+        load(contents)
     }
 
     func updateIcon(_ icon: NSImage, for id: String) {
@@ -245,18 +292,6 @@ final class SettingsModel {
         guard !isClosing else { return }
         let own = Bundle.main.bundleIdentifier
         events.continuation.yield(.reloadRows { contents in contents.items.contains { $0.groupID == own } == shown })
-    }
-
-    /// Apps launched or quit while the window is open add or remove their
-    /// menu bar items a moment later.
-    func appsChanged(launched: [String], quit: Bool) {
-        guard !isClosing, !items.isEmpty else { return }
-        let known = Set(items.values.map(\.groupID))
-        let new = Set(launched).subtracting(known)
-        guard !new.isEmpty || quit else { return }
-        events.continuation.yield(.reloadRows(quiet: true, attempts: new.isEmpty ? 0 : 25) { contents in
-            new.isEmpty || contents.items.contains { new.contains($0.groupID) }
-        })
     }
 
     func finish() {

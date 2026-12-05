@@ -90,6 +90,34 @@ func settingsTests() async {
     expect(drag.shown == ["a", "c", "b"], "drop reorders: \(drag.shown)")
 }
 
+@MainActor
+func cachedRowTests() {
+    var a = item("a")
+    a.icon = NSImage(systemSymbolName: "wifi", accessibilityDescription: nil)!
+    let saved = SettingsContents(items: [a, item("b|1", group: "b"), item("b|2", group: "b")],
+                                 groups: [:], hiddenGroups: ["b"], index: .unread)
+    guard let bytes = try? PropertyListEncoder().encode(SettingsRowCache(saved)),
+          let cache = try? PropertyListDecoder().decode(SettingsRowCache.self, from: bytes) else {
+        return expect(false, "settings row cache round trip")
+    }
+    let display = cache.contents()
+    expect(display.items.map(\.id) == saved.items.map(\.id) && display.hiddenGroups == ["b"], "cached rows retain order")
+    expect(cache.tiles[0].image != nil && display.items[0].icon.isTemplate == a.icon.isTemplate, "cached thumbnail and tint")
+
+    let m = SettingsModel()
+    m.loadPreview(display)
+    m.toggle("b|2")
+    m.reconcile(saved)
+    expect(m.pending == 1 && m.hidden.isEmpty && m.generation == 0, "matching live rows preserve a queued group move")
+
+    let stale = SettingsModel()
+    stale.loadPreview(display)
+    stale.toggle("a")
+    let current = SettingsContents(items: Array(saved.items.dropFirst()), groups: [:], hiddenGroups: ["b"], index: .unread)
+    stale.reconcile(current)
+    expect(stale.pending == 0 && stale.generation == 1 && stale.shown.isEmpty, "changed inventory discards stale edits")
+}
+
 let captureSize = NSSize(width: 40, height: 32)
 let glyphRect = NSRect(x: 10, y: 8, width: 20, height: 16)
 let capturePointWidth: CGFloat = 20
@@ -321,6 +349,7 @@ func drawnBottomMargin(in view: NSView) -> CGFloat? {
 }
 
 await settingsTests()
+cachedRowTests()
 settingsLayoutTests()
 onboardingLayoutTests()
 pillLayoutTests()

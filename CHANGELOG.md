@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The pill opens without a fade and reuses its icons and layout between clicks. Opening an item takes priority over fetching missing previews.
+- Settings remembers its last rows and icons across launches. You can move a cached tile immediately. Enclosure Bar checks the live rows before applying the move and asks you to choose again if the menu bar changed.
+- Opening a macOS item reuses its Menu Bar switch when it is still available. Sound and other “Show When Active” items now need only one visit to their mode menu to switch to “Always Show”.
+- On launch, Enclosure Bar hides saved third-party apps together. Moving an item and refreshing Settings after an app launches also require fewer menu bar reads.
+- Kilobat now follows the same pointer-free opening behavior as other apps. If its button ignores the open request, it stays visible for you to click.
+
 ## 1.1.10
 
 - Sound opens from Enclosure Bar again. When Sound is set to "Show When Active" in System Settings → Menu Bar, it stayed out of the menu bar unless audio was playing, so opening it failed after a 10-second wait. Enclosure Bar now switches it to "Always Show" while it is open and back to "Show When Active" afterwards. The same applies to Focus, Display, Now Playing and the other items with that setting.

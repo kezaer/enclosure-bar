@@ -2,6 +2,7 @@ import AppKit
 
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
+    var launchStart = ProcessInfo.processInfo.systemUptime
     private let enclosure = Enclosure()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let preferences = Preferences.shared
@@ -11,7 +12,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var pill = PillPanel(
         open: { [weak self] entry in self?.open(entry) },
         openSettings: { [weak self] in self?.openSettings() })
+    private var pillPreviews: Task<Void, Never>?
     private var settings: SettingsWindow?
+    private var didReadRowCache = false
+    private var preparedSettings: SettingsWindow?
+    private var cacheWrite: Task<Void, Never>?
     private var cachedSettings: SettingsContents?
     private var onboarding: OnboardingWindow?
     private var savedChoicesPending = false
@@ -48,6 +53,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         enclosure.gate.onIdle = { [weak self] in
             self?.handleDeferredWork()
             self?.updateCaptureMonitor()
+            Task { self?.prepareSettings() }
         }
         capture.onChange = { [weak self] capturing in self?.updateRuleForCapture(capturing: capturing) }
 
@@ -58,8 +64,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         // those skip menu-bar-only apps, which would then stay off the allow-list
         // (hidden) after launching while the rule is active.
         runningAppsObservation = NSWorkspace.shared.observe(\.runningApplications, options: [.new, .old]) { [weak self] _, change in
-            let launched = (change.newValue ?? []).compactMap(\.bundleIdentifier)
-            let quit = !(change.oldValue ?? []).isEmpty
+            let old = change.oldValue ?? [], new = change.newValue ?? []
+            let oldPIDs = Set(old.map(\.processIdentifier)), newPIDs = Set(new.map(\.processIdentifier))
+            let launched = new.filter { !oldPIDs.contains($0.processIdentifier) }.compactMap(\.bundleIdentifier)
+            let quit = !oldPIDs.isSubset(of: newPIDs)
             Task { @MainActor in
                 guard let self, !launched.isEmpty || quit else { return }
                 self.runningAppsChanged(launched: launched, quit: quit)
@@ -68,11 +76,21 @@ final class AppController: NSObject, NSApplicationDelegate {
         barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
                                         dismiss: { [weak self] in self?.pill.hide() })
 
+        Task {
+            let diskRows = await Task.detached(priority: .utility) { SettingsRowCache.read() }.value
+            didReadRowCache = true
+            if cachedSettings == nil { cachedSettings = diskRows?.contents() }
+            prepareSettings()
+        }
         if OnboardingWindow.isNeeded {
             savedChoicesPending = !enclosure.groups.isEmpty
             showOnboarding()
         } else if !enclosure.groups.isEmpty {
-            enclosure.perform { [enclosure] in try await enclosure.applySaved() }
+            enclosure.perform { [self] in
+                try await enclosure.applySaved()
+                Diagnostics.duration("Launch to saved visibility applied", since: launchStart)
+                pill.prepare(groups: enclosure.groups)
+            }
         } else if !enclosure.store.hasOnboarded {
             openSettings()
         }
@@ -223,18 +241,44 @@ final class AppController: NSObject, NSApplicationDelegate {
         // to resume Enclosure Bar, even with the menu bar icon hidden.
         if enclosure.groups.isEmpty || OnboardingWindow.isNeeded || preferences.isPaused { openSettings(); return }
         applySavedChoicesIfPending()
+        let start = ProcessInfo.processInfo.systemUptime
         pill.show(groups: enclosure.groups)
-        enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true }
+        Diagnostics.duration("Pill shown", since: start)
+        if enclosure.groups.contains(where: { $0.hiding == .systemSwitch }) { MenuSettings.prepare() }
+        schedulePillPreviews()
+    }
+
+    private func schedulePillPreviews() {
+        pillPreviews?.cancel()
+        pillPreviews = Task { [weak self] in
+            // Give the item the user is about to choose priority over revealing
+            // unrelated items solely to photograph them.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !Task.isCancelled, pill.wantsPreviews else { return }
+            enclosure.fetchMissingPreviews { [weak self] in self?.pill.wantsPreviews == true }
+        }
     }
 
     /// The pill stays up with a spinner on the item until it opens or fails,
     /// since showing a hidden item can take a moment.
     private func open(_ entry: PillEntry) {
+        let start = ProcessInfo.processInfo.systemUptime
+        pillPreviews?.cancel()
         pill.showOpening(entry.id)
         enclosure.perform { [enclosure, pill] in
-            defer { pill.hide() }
+            defer {
+                pill.hide()
+                Diagnostics.duration("Open " + entry.groupID + " finished", since: start)
+            }
             try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex, beforePress: { pill.hide() })
         }
+    }
+
+    private func prepareSettings() {
+        guard didReadRowCache, !enclosure.gate.isBusy, settings == nil, preparedSettings == nil, quitState == .running else { return }
+        let window = SettingsWindow()
+        window.prepare(cached: cachedSettings)
+        preparedSettings = window
     }
 
     @objc private func openSettings() {
@@ -243,9 +287,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard quitState == .running else { return }
         if OnboardingWindow.isNeeded { showOnboarding(); return }
         applySavedChoicesIfPending()
-        let window = SettingsWindow()
+        let start = ProcessInfo.processInfo.systemUptime
+        let window = preparedSettings ?? SettingsWindow()
+        preparedSettings = nil
         settings = window
         window.show(cached: cachedSettings, diagnostics: { await self.enclosure.diagnosticsReport() })
+        Diagnostics.duration("Settings window shown", since: start)
         let opening = Task {
             try await enclosure.gate.run {
                 try Task.checkCancellation()
@@ -262,13 +309,23 @@ final class AppController: NSObject, NSApplicationDelegate {
                 window.dismiss()
                 if settings === window { settings = nil }
                 handleDeferredWork()
+                Task { prepareSettings() }
             }
             do {
                 var contents = try await opening.value
                 window.cancelOpening = nil
                 guard !opening.isCancelled, quitState == .running else { return }
                 enclosure.store.hasOnboarded = true
-                defer { cachedSettings = window.cachedContents() }
+                Diagnostics.duration("Settings live inventory ready", since: start)
+                defer {
+                    let display = window.cachedContents()
+                    cachedSettings = display
+                    let prior = cacheWrite
+                    cacheWrite = Task.detached(priority: .utility) {
+                        await prior?.value
+                        try? SettingsRowCache(display).write()
+                    }
+                }
                 try await window.run(contents, apply: { choice in
                     try await self.enclosure.gate.run {
                         try await self.enclosure.endReveal()
@@ -299,7 +356,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         for id in launched { enclosure.appLaunched(id) }
         settings?.appsChanged(launched: launched, quit: quit)
         if !launched.isEmpty, pill.isVisible {
-            enclosure.fetchMissingPreviews { [weak self] in self?.pill.isVisible == true }
+            schedulePillPreviews()
         }
         refreshRuntimeRule()
     }
