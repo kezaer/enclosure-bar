@@ -11,7 +11,7 @@ struct SettingsItem: Identifiable {
     let id: String
     let groupID: String
     let name: String
-    let icon: NSImage
+    var icon: NSImage
     let lockReason: String?
 
     var isPinned: Bool { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains(groupID) }
@@ -23,6 +23,8 @@ struct SettingsContents {
     let hiddenGroups: [String]
     let index: SettingIndex
     var notice: String? = nil
+    var slots: [BarSlot] = []
+    var observedAt = ProcessInfo.processInfo.systemUptime
 }
 
 struct SettingsChoice {
@@ -74,7 +76,7 @@ final class SettingsModel {
     @ObservationIgnored let events = AsyncStream<Event>.makeStream()
     @ObservationIgnored private(set) var generation = 0
     @ObservationIgnored private(set) var isClosing = false
-    @ObservationIgnored var isReloading = false
+    var isReloading = false
     @ObservationIgnored var onDone: () -> Void = {}
     @ObservationIgnored var makeDiagnostics: () async -> String = { "" }
 
@@ -95,6 +97,7 @@ final class SettingsModel {
     func item(_ id: String) -> SettingsItem? { items[id] }
 
     var status: String {
+        if isReloading { return "Reading the menu bar…" }
         if let name = drag?.item.name { return name }
         if let notice { return notice }
         if pending > 0 { return "Updating the menu bar…" }
@@ -111,6 +114,10 @@ final class SettingsModel {
         hidden = contents.hiddenGroups.flatMap { group in contents.items.filter { $0.groupID == group }.map(\.id) }
         shown = contents.items.map(\.id).filter { !hidden.contains($0) }
         if let notice = contents.notice { error = notice }
+    }
+
+    func updateIcon(_ icon: NSImage, for id: String) {
+        items[id]?.icon = icon
     }
 
     func updateIcons(from contents: SettingsContents) {
@@ -151,7 +158,7 @@ final class SettingsModel {
     }
 
     func dragChanged(_ id: String, to location: CGPoint) {
-        guard let item = items[id], !item.isPinned, !isPaused else { return }
+        guard let item = items[id], !item.isPinned, !isPaused, !isReloading else { return }
         var drag = drag ?? Drag(item: item, location: location, target: nil, before: nil, refused: false)
         drag.location = location
         drag.target = Row.allCases.first { rowFrames[$0]?.insetBy(dx: -8, dy: -8).contains(location) == true }

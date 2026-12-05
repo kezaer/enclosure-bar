@@ -12,6 +12,7 @@ final class Enclosure {
     private var revealWatch: Task<Void, Never>?
     private var attemptedPreviews = Set<String>()
     private var fetchingPreviews = false
+    private var visiblePreviews: [String: (element: AXUIElement, icon: NSImage, capturedAt: Double)] = [:]
 
     var isStopping = false
     var onGlyphsChanged: () -> Void = {}
@@ -233,25 +234,28 @@ final class Enclosure {
             do {
                 for group in missingPreviews {
                     guard isWanted(), !isStopping else { break }
-                    try await gate.run { try await captureByRevealing(group, in: try await switchesIfNeeded(for: [group])) }
+                    try await gate.run {
+                        guard isWanted(), !isStopping else { return }
+                        try await captureByRevealing(group, in: try await switchesIfNeeded(for: [group]))
+                    }
                 }
             } catch { onError(error) }
         }
     }
 
     func settingsContents(using cached: SettingIndex? = nil) async throws -> SettingsContents {
+        async let inventory = Task.detached(priority: .userInitiated) {
+            let live = try Inventory.inventoryIncludingConcealed()
+            return (live, MenuBarOrder.slots(in: live))
+        }.value
+
         var index = cached ?? .unread
         var notice: String?
         if cached == nil {
             do { index = try await MenuSettings.load() } catch { notice = error.localizedDescription }
         }
-        if Permissions.screenCapture {
-            for group in missingPreviews { try await captureByRevealing(group, in: index) }
-        }
-        let (live, slots) = try await Task.detached(priority: .userInitiated) {
-            let live = try Inventory.inventoryIncludingConcealed()
-            return (live, MenuBarOrder.slots(in: live))
-        }.value
+        try Task.checkCancellation()
+        let (live, slots) = try await inventory
 
         let placed = Set(slots.compactMap { NSRunningApplication(processIdentifier: AX.pid($0.item.element))?.bundleIdentifier })
         seenInBar.formUnion(placed)
@@ -270,11 +274,18 @@ final class Enclosure {
         if !Preferences.shared.showsStatusIcon, let own = Bundle.main.bundleIdentifier { all[own] = nil }
         let selected = Set(store.state.groups.map(\.id))
 
+        let canCapture = Permissions.screenCapture
+        let now = ProcessInfo.processInfo.systemUptime
+        visiblePreviews = visiblePreviews.filter { canCapture && now - $0.value.capturedAt < 30 }
         var entries: [(item: SettingsItem, x: CGFloat)] = []
         let rows = all.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-        for row in rows {
+        let runtimeAvailable = RuntimeVisibility.isAvailable
+        let availability = await Task.detached(priority: .userInitiated) { [index] in
+            rows.map { Self.availability(of: $0, selected: selected.contains($0.id), in: index, runtimeAvailable: runtimeAvailable) }
+        }.value
+        for (row, availability) in zip(rows, availability) {
             let lockReason: String?
-            switch availability(of: row, selected: selected.contains(row.id), in: index) {
+            switch availability {
             case .unlisted: continue
             case .available: lockReason = nil
             case .locked(let reason): lockReason = reason
@@ -282,10 +293,11 @@ final class Enclosure {
             let placements = slots.filter { $0.id == row.id || $0.id.hasPrefix(row.id + "|") }
             if !placements.isEmpty && !selected.contains(row.id) {
                 for slot in placements {
-                    let glyph = row.id == Bundle.main.bundleIdentifier ? nil : await Inventory.snapshot(slot.item)
+                    let cached = visiblePreviews[slot.id]
+                    let icon = cached.flatMap { CFEqual($0.element, slot.item.element) ? $0.icon : nil }
                     let name = placements.count > 1 ? row.displayName + " · " + slot.item.label : row.displayName
                     entries.append((SettingsItem(id: slot.id, groupID: row.id, name: name,
-                                                 icon: IconRenderer.icon(for: row, glyph: glyph), lockReason: lockReason), slot.rect.midX))
+                                                 icon: icon ?? IconRenderer.icon(for: row), lockReason: lockReason), slot.rect.midX))
                 }
             } else {
                 let glyphs: [Glyph?] = row.glyphs.isEmpty ? [nil] : row.glyphs
@@ -297,7 +309,25 @@ final class Enclosure {
             }
         }
         let items = entries.sorted { $0.x == $1.x ? $0.item.id < $1.item.id : $0.x < $1.x }.map(\.item)
-        return SettingsContents(items: items, groups: all, hiddenGroups: store.state.groups.map(\.id), index: index, notice: notice)
+        return SettingsContents(items: items, groups: all, hiddenGroups: store.state.groups.map(\.id), index: index, notice: notice, slots: slots, observedAt: now)
+    }
+
+    /// Visible icons can arrive independently of the rows. Keep successful captures
+    /// briefly so reopening Settings needn't screenshot an unchanged item again.
+    func loadPreviews(for contents: SettingsContents, update: (String, NSImage) -> Void) async {
+        guard Permissions.screenCapture else { return }
+        let rows = Dictionary(contents.items.map { ($0.id, $0.groupID) }, uniquingKeysWith: { first, _ in first })
+        for slot in contents.slots {
+            guard !Task.isCancelled else { return }
+            guard let id = rows[slot.id], id != Bundle.main.bundleIdentifier,
+                  !contents.hiddenGroups.contains(id), let group = contents.groups[id] else { continue }
+            if let cached = visiblePreviews[slot.id], CFEqual(cached.element, slot.item.element) { continue }
+            let glyph = await Inventory.snapshot(slot.item)
+            guard !Task.isCancelled, glyph.snapshot != nil else { continue }
+            let icon = IconRenderer.icon(for: group, glyph: glyph)
+            visiblePreviews[slot.id] = (slot.item.element, icon, ProcessInfo.processInfo.systemUptime)
+            update(slot.id, icon)
+        }
     }
 
     /// Apps whose items macOS keeps out of the menu bar while the rule is
@@ -330,7 +360,7 @@ final class Enclosure {
         case unlisted
     }
 
-    private func availability(of row: Group, selected: Bool, in index: SettingIndex) -> Availability {
+    private nonisolated static func availability(of row: Group, selected: Bool, in index: SettingIndex, runtimeAvailable: Bool) -> Availability {
         if row.id == Bundle.main.bundleIdentifier { return .locked("The Enclosure Bar button stays in the menu bar") }
         guard !selected else { return .available }
         if let key = Kilobat.key(for: row) {
@@ -341,7 +371,7 @@ final class Enclosure {
         if let control = index.control(for: row) {
             return (try? MenuSettings.isOn(control)) == false ? .unlisted : .available
         }
-        if row.id.hasPrefix("com.apple.") || !RuntimeVisibility.isAvailable {
+        if row.id.hasPrefix("com.apple.") || !runtimeAvailable {
             return .locked("This item stays in the menu bar")
         }
         return .available
@@ -392,13 +422,20 @@ final class Enclosure {
             guard Kilobat.isOn(key) else { throw BarError("\(record.name) is already off in Kilobat.") }
             record.glyphs = [Glyph(itemID: key, label: record.name, snapshot: nil, pointWidth: 0)]
         } else {
-            let hosted = try Inventory.read()[id]
+            let hosted = try await Task.detached(priority: .userInitiated) {
+                try Inventory.read(owners: [id])[id]
+            }.value
             let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first
             guard let live = hosted ?? app.flatMap(Inventory.nativeExtras(of:)) else {
                 throw BarError("\(record.displayName) left the menu bar. Reopen Settings to refresh the list.")
             }
             record.glyphs = []
-            for item in live.items { record.glyphs.append(await Inventory.snapshot(item, afterPlacement: true)) }
+            for item in live.items {
+                // A button already laid out when Settings loaded has had time to settle.
+                let settled = ProcessInfo.processInfo.systemUptime - contents.observedAt >= 0.55
+                    ? contents.slots.first { CFEqual($0.item.element, item.element) }?.rect : nil
+                record.glyphs.append(await Inventory.snapshot(item, afterPlacement: true, settledFrame: settled))
+            }
             if Self.prefersRuntime(record) {
                 record.hidesWithAllowList = true
             } else if let box = index.control(for: record) {

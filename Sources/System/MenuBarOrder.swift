@@ -20,16 +20,23 @@ enum MenuBarOrder {
                 } else {
                     id = group.items.count == 1 ? owner : owner + "|" + item.itemID
                 }
-                let rect = AX.frame(item.element)
+                let rect = item.observedFrame ?? AX.frame(item.element)
                 return rect.isEmpty ? nil : BarSlot(id: id, item: item, rect: rect)
             }
         }.sorted { $0.rect.midX < $1.rect.midX }
     }
 
-    private static func slotsPerDisplay() throws -> [[BarSlot]] {
-        try Inventory.bars(includeOwn: true).map { bar in
+    private static func slotsPerDisplay(owners: Set<String>? = nil) throws -> [[BarSlot]] {
+        try Inventory.bars(includeOwn: true, owners: owners).map { bar in
             slots(in: bar.groups).filter { bar.frame.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }
         }
+    }
+
+    /// System extras belong to MenuBarAgent. A multi-button app's tile ID
+    /// includes its button identifier after the bundle ID.
+    private static func ownerID(_ id: String) -> String {
+        if id.hasPrefix("com.apple.menuextra.") { return Inventory.agentID }
+        return String(id.prefix { $0 != "|" && $0 != "/" })
     }
 
     private static func isReachable(_ slot: BarSlot) -> Bool {
@@ -48,9 +55,10 @@ enum MenuBarOrder {
         return app
     }
 
-    private static func drag(_ source: BarSlot, beside anchor: BarSlot, after: Bool) -> Bool {
-        guard isReachable(source), isReachable(anchor) else {
-            Diagnostics.log("  can’t drag \(source.id) beside \(anchor.id): reachable \(isReachable(source))/\(isReachable(anchor))")
+    private static func drag(_ source: BarSlot, beside anchor: BarSlot, after: Bool, retry: Bool) -> Bool {
+        let sourceReachable = isReachable(source), anchorReachable = isReachable(anchor)
+        guard sourceReachable, anchorReachable else {
+            Diagnostics.log("  can’t drag \(source.id) beside \(anchor.id): reachable \(sourceReachable)/\(anchorReachable)")
             return false
         }
         Diagnostics.log("  drag \(source.id) x=\(Int(source.rect.midX)) \(after ? "after" : "before") \(anchor.id) x=\(Int(anchor.rect.midX))")
@@ -64,13 +72,13 @@ enum MenuBarOrder {
         Thread.sleep(forTimeInterval: 0.035)
         guard isReachable(source), isReachable(anchor) else { return false }
         Mouse.post(.leftMouseDown, at: start, flags: .maskCommand)
-        Thread.sleep(forTimeInterval: 0.06)
+        Thread.sleep(forTimeInterval: retry ? 0.06 : 0.035)
         for step in 1...10 {
             let x = start.x + (end.x - start.x) * CGFloat(step) / 10
             Mouse.post(.leftMouseDragged, at: CGPoint(x: x, y: start.y), flags: .maskCommand)
-            Thread.sleep(forTimeInterval: 0.013)
+            Thread.sleep(forTimeInterval: retry ? 0.013 : 0.008)
         }
-        Thread.sleep(forTimeInterval: 0.06)
+        Thread.sleep(forTimeInterval: retry ? 0.06 : 0.035)
         Mouse.post(.leftMouseUp, at: end, flags: .maskCommand)
         return true
     }
@@ -101,34 +109,43 @@ enum MenuBarOrder {
         for (index, id) in shown.enumerated() where pending.contains(id) {
             let left = shown[..<index].last(where: placed.contains)
             let right = shown[(index + 1)...].first(where: placed.contains)
+            let owners = Set([id, left, right].compactMap { $0 }.map(ownerID))
             var confirmed = false
             var dragCount = 0
+            let start = ProcessInfo.processInfo.systemUptime
+            var nextDrag = start
             // A restored item publishes its AX view before its final position.
-            for attempt in 0..<18 where !confirmed {
-                if attempt > 0 { Thread.sleep(forTimeInterval: 0.09) }
-                for layout in try slotsPerDisplay() {
+            repeat {
+                let layouts = try slotsPerDisplay(owners: owners == [Inventory.agentID] ? nil : owners)
+                for layout in layouts {
                     guard let source = layout.first(where: { $0.id == id }) else { continue }
                     let leftSlot = left.flatMap { key in layout.first { $0.id == key } }
                     let rightSlot = right.flatMap { key in layout.first { $0.id == key } }
                     guard left == nil || leftSlot != nil, right == nil || rightSlot != nil else { continue }
                     // Wait a moment first: a restored item can be briefly unreachable while it settles.
-                    if !triedOverflow, attempt >= 3, !([source] + [leftSlot, rightSlot].compactMap { $0 }).allSatisfy(isReachable) {
+                    let sourceReachable = isReachable(source)
+                    let now = ProcessInfo.processInfo.systemUptime
+                    let settling = (appearing.contains(id) && now - start < 0.25) || now < nextDrag
+                    if !triedOverflow, !settling,
+                       !sourceReachable || ![leftSlot, rightSlot].compactMap({ $0 }).allSatisfy(isReachable) {
                         triedOverflow = true
                         expandedOverflow = Overflow.expand()
                         if expandedOverflow { break }
                     }
-                    guard isReachable(source) else { continue }
+                    guard sourceReachable else { continue }
                     let tooFarLeft = leftSlot.map { source.rect.midX <= $0.rect.midX } ?? false
                     let tooFarRight = rightSlot.map { source.rect.midX >= $0.rect.midX } ?? false
                     if !tooFarLeft && !tooFarRight { confirmed = true; break }
-                    guard dragCount < 2, dragCount == 0 || attempt >= 9 else { continue }
+                    guard dragCount < 2, ProcessInfo.processInfo.systemUptime >= nextDrag else { continue }
                     let anchors = tooFarLeft ? [(leftSlot, true), (rightSlot, false)] : [(rightSlot, false), (leftSlot, true)]
-                    if anchors.contains(where: { anchor, after in anchor.map { drag(source, beside: $0, after: after) } ?? false }) {
+                    if anchors.contains(where: { anchor, after in anchor.map { drag(source, beside: $0, after: after, retry: dragCount > 0) } ?? false }) {
                         dragCount += 1
+                        nextDrag = ProcessInfo.processInfo.systemUptime + 0.65
                         break
                     }
                 }
-            }
+                if !confirmed { Thread.sleep(forTimeInterval: 0.025) }
+            } while !confirmed && ProcessInfo.processInfo.systemUptime - start < 3.5
             guard confirmed else {
                 let bars = (try? slotsPerDisplay()) ?? []
                 let seen = bars.map { $0.map { "\($0.id)@\(Int($0.rect.midX))" } }
@@ -147,8 +164,14 @@ enum MenuBarOrder {
             placed.insert(id)
         }
         var order = try slotsPerDisplay().first?.map(\.id) ?? []
-        for _ in 0..<12 where !appearing.isSubset(of: order) {
-            Thread.sleep(forTimeInterval: 0.1)
+        if !appearing.isSubset(of: order) {
+            let owners = Set(appearing.map(ownerID))
+            let deadline = ProcessInfo.processInfo.systemUptime + 1.5
+            repeat {
+                Thread.sleep(forTimeInterval: 0.035)
+                let visible = try slotsPerDisplay(owners: owners).first?.map(\.id) ?? []
+                if appearing.isSubset(of: visible) { break }
+            } while ProcessInfo.processInfo.systemUptime < deadline
             order = try slotsPerDisplay().first?.map(\.id) ?? []
         }
         Diagnostics.log("  menu bar order now \(order)")
@@ -171,14 +194,13 @@ enum Overflow {
     static func expand() -> Bool {
         guard let button = indicator(), AX.string(button, "AXIdentifier") == collapsedID else { return false }
         Diagnostics.log("  expanding the menu bar overflow: \(AX.press(button).rawValue)")
-        for _ in 0..<10 {
-            Thread.sleep(forTimeInterval: 0.1)
+        let deadline = ProcessInfo.processInfo.systemUptime + 1
+        repeat {
             if let button = indicator(), AX.string(button, "AXIdentifier") == expandedID {
-                // Let the bar finish laying out the items it brought back.
-                Thread.sleep(forTimeInterval: 0.35)
                 return true
             }
-        }
+            Thread.sleep(forTimeInterval: 0.025)
+        } while ProcessInfo.processInfo.systemUptime < deadline
         Diagnostics.log("  the menu bar overflow didn’t expand")
         return false
     }

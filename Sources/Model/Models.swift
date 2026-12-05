@@ -81,6 +81,7 @@ struct Item {
     let element: AXUIElement
     let itemID: String
     let label: String
+    var observedFrame: CGRect? = nil
 }
 
 extension Item {

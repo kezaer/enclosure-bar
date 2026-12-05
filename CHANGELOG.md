@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4
+
+- Settings opens immediately and shows your last rows while it reads the menu bar. Real icons fill in as they become available.
+- Moving items between rows or past the « overflow takes less time. Enclosure Bar still checks each move against the actual menu bar before accepting it.
+
 ## 1.1.3
 
 - Moving an item in Settings now works when it sits in macOS's overflow, behind the « button next to the notch. Enclosure Bar briefly shows the overflow, moves the item and closes the overflow again, instead of failing with "macOS couldn’t place … there".

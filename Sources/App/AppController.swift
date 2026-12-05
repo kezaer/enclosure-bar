@@ -11,6 +11,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         open: { [weak self] entry in self?.open(entry) },
         openSettings: { [weak self] in self?.openSettings() })
     private var settings: SettingsWindow?
+    private var cachedSettings: SettingsContents?
     private var onboarding: OnboardingWindow?
     private var savedChoicesPending = false
     private var hotKey: HotKey?
@@ -41,6 +42,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         enclosure.onGlyphsChanged = { [weak self] in
             guard let self else { return }
             pill.refresh(groups: enclosure.groups)
+            settings?.refreshHiddenIcons(from: enclosure.groups)
         }
         enclosure.gate.onIdle = { [weak self] in
             self?.handleDeferredWork()
@@ -230,18 +232,30 @@ final class AppController: NSObject, NSApplicationDelegate {
         applySavedChoicesIfPending()
         let window = SettingsWindow()
         settings = window
-        Task {
+        window.show(cached: cachedSettings, diagnostics: { await self.enclosure.diagnosticsReport() })
+        let opening = Task {
+            try await enclosure.gate.run {
+                try Task.checkCancellation()
+                try await enclosure.endReveal()
+                return try await enclosure.settingsContents()
+            }
+        }
+        window.cancelOpening = { [weak self] in
+            opening.cancel()
+            self?.settings = nil
+        }
+        Task { [window] in
             defer {
-                settings = nil
+                window.dismiss()
+                if settings === window { settings = nil }
                 handleDeferredWork()
             }
             do {
-                var contents = try await enclosure.gate.run {
-                    try await enclosure.endReveal()
-                    return try await enclosure.settingsContents()
-                }
-                guard quitState == .running else { return }
+                var contents = try await opening.value
+                window.cancelOpening = nil
+                guard !opening.isCancelled, quitState == .running else { return }
                 enclosure.store.hasOnboarded = true
+                defer { cachedSettings = window.cachedContents() }
                 try await window.run(contents, apply: { choice in
                     try await self.enclosure.gate.run {
                         try await self.enclosure.endReveal()
@@ -252,9 +266,13 @@ final class AppController: NSObject, NSApplicationDelegate {
                         try await self.enclosure.settingsContents(using: contents.index)
                     }
                     return contents
-                }, diagnostics: { await self.enclosure.diagnosticsReport() })
+                }, previews: { contents, update in
+                    await self.enclosure.loadPreviews(for: contents, update: update)
+                    guard !Task.isCancelled else { return }
+                    self.enclosure.fetchMissingPreviews { [weak window] in window?.wantsPreviews == true }
+                })
             } catch {
-                present(error)
+                if !opening.isCancelled { present(error) }
             }
         }
     }

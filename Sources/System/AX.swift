@@ -17,6 +17,13 @@ enum AX {
         return value
     }
 
+    static func attributes(_ element: AXUIElement, _ keys: [String]) -> [String: AnyObject] {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, keys as CFArray, [], &values) == .success,
+              let values = values as? [AnyObject] else { return [:] }
+        return Dictionary(uniqueKeysWithValues: zip(keys, values))
+    }
+
     static func element(_ element: AXUIElement, _ key: String) -> AXUIElement? {
         guard let value = attribute(element, key), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return (value as! AXUIElement)
@@ -40,7 +47,11 @@ enum AX {
 
     /// The element's frame in Quartz (top-left origin) coordinates, or `.zero`.
     static func frame(_ element: AXUIElement) -> CGRect {
-        guard let value = attribute(element, "AXFrame"), CFGetTypeID(value) == AXValueGetTypeID() else { return .zero }
+        rect(from: attribute(element, "AXFrame"))
+    }
+
+    static func rect(from value: AnyObject?) -> CGRect {
+        guard let value, CFGetTypeID(value) == AXValueGetTypeID() else { return .zero }
         var rect = CGRect.zero
         AXValueGetValue(value as! AXValue, .cgRect, &rect)
         return rect

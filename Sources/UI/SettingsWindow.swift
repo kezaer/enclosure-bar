@@ -5,39 +5,86 @@ import SwiftUI
 final class SettingsWindow: NSObject, NSWindowDelegate {
     private let model = SettingsModel()
     private var window: NSWindow?
+    private var previewTask: Task<Void, Never>?
 
-    func run(_ contents: SettingsContents,
-             apply: (SettingsChoice) async throws -> [String],
-             reload: () async throws -> SettingsContents,
-             diagnostics: @escaping () async -> String) async throws {
+    var cancelOpening: (() -> Void)?
+
+    func show(cached: SettingsContents?, diagnostics: @escaping () async -> String) {
         let window = Self.makeWindow(model: model)
         window.delegate = self
         self.window = window
         model.onDone = { [weak self, weak window] in
+            self?.cancelOpening?()
+            self?.previewTask?.cancel()
             window?.orderOut(nil)
             if let self { DockPresence.hide(for: self) }
         }
-        model.makeDiagnostics = diagnostics
         model.maxWidth = max(UILayout.Settings.minWidth, (NSScreen.main?.visibleFrame.width ?? 1280) - 80)
+        model.makeDiagnostics = diagnostics
         model.refreshPermissions()
-        model.load(contents)
+        if let cached { model.load(cached) }
+        model.isReloading = true
         window.centerOnActiveScreen()
         DockPresence.show(for: self)
         bringForward()
-        defer {
-            window.orderOut(nil)
-            self.window = nil
-            DockPresence.hide(for: self)
+    }
+
+    func dismiss() {
+        previewTask?.cancel()
+        window?.orderOut(nil)
+        DockPresence.hide(for: self)
+    }
+
+    var wantsPreviews: Bool { !model.isClosing && model.pending == 0 }
+
+    func refreshHiddenIcons(from groups: [Group]) {
+        for group in groups {
+            for glyph in group.glyphs where glyph.snapshot != nil {
+                let id = group.glyphs.count > 1 ? group.id + "|" + glyph.itemID : group.id
+                if model.hidden.contains(id) { model.updateIcon(IconRenderer.icon(for: group, glyph: glyph), for: id) }
+            }
         }
+    }
+
+    func cachedContents() -> SettingsContents {
+        let rows = (model.shown + model.hidden).compactMap(model.item)
+        var seen = Set<String>()
+        let hidden = model.hidden.compactMap { model.item($0)?.groupID }.filter { seen.insert($0).inserted }
+        return SettingsContents(items: rows, groups: [:], hiddenGroups: hidden, index: .unread)
+    }
+
+    func run(_ contents: SettingsContents,
+             apply: (SettingsChoice) async throws -> [String],
+             reload: () async throws -> SettingsContents,
+             previews: @escaping (SettingsContents, @escaping (String, NSImage) -> Void) async -> Void) async throws {
+        guard let window, !model.isClosing else { return }
+        model.isReloading = false
+        func refreshIcons(_ contents: SettingsContents) {
+            previewTask?.cancel()
+            previewTask = Task { [model] in
+                await previews(contents) { id, icon in
+                    guard !Task.isCancelled else { return }
+                    model.updateIcon(icon, for: id)
+                }
+            }
+        }
+        model.load(contents)
+        refreshIcons(contents)
 
         for await event in model.events.stream {
             switch event {
             case .refreshPreviews:
                 guard !model.isClosing else { continue }
-                do { model.updateIcons(from: try await reload()) } catch { model.showError(error.localizedDescription) }
+                do {
+                    let contents = try await reload()
+                    model.updateIcons(from: contents)
+                    refreshIcons(contents)
+                } catch { model.showError(error.localizedDescription) }
 
             case let .reloadRows(isSettled):
                 guard !model.isClosing, model.pending == 0 else { continue }
+                model.isReloading = true
+                defer { model.isReloading = false }
                 do {
                     var contents = try await reload()
                     for _ in 0..<20 where !isSettled(contents) {
@@ -45,6 +92,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                         contents = try await reload()
                     }
                     model.load(contents)
+                    refreshIcons(contents)
                 } catch {
                     model.showError(error.localizedDescription)
                 }
@@ -68,7 +116,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     model.editFailed(error)
                     model.isReloading = true
                     defer { model.isReloading = false }
-                    model.load(try await reload())
+                    let contents = try await reload()
+                    model.load(contents)
+                    refreshIcons(contents)
                     if model.isClosing { throw error }
                 }
             }

@@ -63,7 +63,7 @@ private struct RowCard: View {
             }
             .frame(maxWidth: .infinity, minHeight: UILayout.Settings.tileHeight, alignment: .topLeading)
             .overlay {
-                if ids.isEmpty {
+                if ids.isEmpty && !model.isReloading {
                     Text(row == .hidden ? "Drag items here to tuck them away" : "Drag items here to show them")
                         .font(.callout)
                         .foregroundStyle(.tertiary)
@@ -78,6 +78,7 @@ private struct RowCard: View {
                 RoundedRectangle(cornerRadius: UILayout.Settings.cardCornerRadius, style: .continuous)
                     .strokeBorder(isTarget ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: 1)
             }
+            .disabled(model.isReloading)
             .opacity(model.isPaused ? 0.5 : 1)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .settings) } action: { model.rowFrames[row] = $0 }
             .animation(.snappy(duration: 0.22), value: ids)

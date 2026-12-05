@@ -98,7 +98,7 @@ enum MenuSettings {
 
     @MainActor static func load() async throws -> SettingIndex {
         guard Permissions.accessibility else { throw BarError(AX.permissionHint) }
-        if let current = read() { return current }
+        if let current = await Task.detached(priority: .userInitiated, operation: { read() }).value { return current }
         guard let settingsApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             throw BarError("System Settings is unavailable.")
         }
@@ -110,12 +110,13 @@ enum MenuSettings {
         // permission in it, or on a new Mac still indexing): click its sidebar
         // entry, then ask for the pane again. Gives up after about 15 seconds.
         for attempt in 0..<100 {
-            if let index = read() { return index }
-            if attempt == 4 || attempt == 50 { openSidebarPane() }
+            if let index = await Task.detached(priority: .userInitiated, operation: { read() }).value { return index }
+            if attempt == 4 || attempt == 50 { await Task.detached { openSidebarPane() }.value }
             if attempt == 24 || attempt == 70 { _ = try? await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config) }
             try await Task.sleep(for: .milliseconds(150))
         }
-        Diagnostics.log("Menu Bar pane not found. \(describe())")
+        let detail = await Task.detached { describe() }.value
+        Diagnostics.log("Menu Bar pane not found. \(detail)")
         throw BarError("Couldn’t read the switches in System Settings → Menu Bar. Open that pane and try again.")
     }
 
