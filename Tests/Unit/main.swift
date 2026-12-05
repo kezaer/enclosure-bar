@@ -137,6 +137,21 @@ func inventoryTests() {
     expect(!Inventory.isPlaced(CGRect(x: 0, y: 1200, width: 30, height: 24), in: bar), "an item on another display is not placed")
 }
 
+func matchingTests() {
+    let element = AXUIElementCreateApplication(1)
+    func live(_ id: String, _ label: String = "", placed: Bool = true) -> Item {
+        Item(element: element, itemID: id, label: label, observedFrame: placed ? CGRect(x: 10, y: 0, width: 20, height: 24) : .zero)
+    }
+    let glyph = Glyph(itemID: "#0", label: "Taobao", snapshot: nil, pointWidth: 0)
+    expect(Item.matching(glyph, in: [live("tray")], glyphCount: 1)?.itemID == "tray", "an app's only item matches whatever its ID")
+    expect(Item.matching(glyph, in: [live("a"), live("#0")], glyphCount: 1)?.itemID == "#0", "the saved item ID wins")
+    expect(Item.matching(glyph, in: [live("a"), live("b", "Taobao")], glyphCount: 1)?.itemID == "b", "a unique label matches")
+    expect(Item.matching(glyph, in: [live("a", placed: false), live("b")], glyphCount: 1)?.itemID == "b", "the only placed item matches")
+    expect(Item.matching(glyph, in: [live("a"), live("b")], glyphCount: 1) == nil, "two placed items without a match are ambiguous")
+    expect(Item.matching(glyph, in: [live("a"), live("b", placed: false)], glyphCount: 2) == nil, "multi-item apps need an ID or label")
+    expect(Item.matching(glyph, in: [], glyphCount: 1) == nil, "no items")
+}
+
 func diagnosticsLogTests() {
     for i in 0..<(Diagnostics.logLimit + 5) { Diagnostics.log("line \(i)") }
     let log = Diagnostics.recent
@@ -288,6 +303,7 @@ savedStateTests()
 permissionsTests()
 diagnosticsLogTests()
 inventoryTests()
+matchingTests()
 relocationTests()
 iconTests()
 print(failures == 0 ? "All unit tests passed" : "\(failures) unit test(s) failed")

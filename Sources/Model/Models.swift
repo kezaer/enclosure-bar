@@ -85,8 +85,15 @@ struct Item {
 }
 
 extension Item {
+    /// The live item for a saved glyph. Item IDs of apps without an
+    /// identifier are positions ("#0"), and labels can change, so an app hidden
+    /// with one item takes its only item, or its only placed one.
     static func matching(_ glyph: Glyph, in items: [Item], glyphCount: Int) -> Item? {
-        items.count == 1 && glyphCount == 1 ? items[0] : items.first { $0.itemID == glyph.itemID }
+        if items.count == 1 && glyphCount == 1 { return items[0] }
+        if let item = items.first(where: { $0.itemID == glyph.itemID }) { return item }
+        if !glyph.label.isEmpty, let item = items.filter({ $0.label == glyph.label }).only { return item }
+        guard glyphCount == 1 else { return nil }
+        return items.filter { !($0.observedFrame ?? .zero).isEmpty }.only
     }
 }
 

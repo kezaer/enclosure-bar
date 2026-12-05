@@ -143,8 +143,13 @@ enum Inventory {
         return item
     }
 
+    /// Clicks the item with the real pointer, for items that ignore AXPress
+    /// (Kilobat's), then puts the pointer back where it was.
     @MainActor static func clickWhenPlaced(_ item: Item) async throws -> Bool {
         let pid = AX.pid(item.element)
+        let origin = CGEvent(source: nil)?.location
+        var moved = false
+        defer { if moved, let origin { Mouse.move(to: origin) } }
         try await Task.sleep(for: .milliseconds(450))
         var previous = CGRect.zero
         // The host publishes an AX button before layout ends.
@@ -156,6 +161,7 @@ enum Inventory {
                   let hit = AX.hitTest(CGPoint(x: rect.midX, y: rect.midY)) else { continue }
             let point = CGPoint(x: rect.midX, y: rect.midY)
             // Re-enter the status item so SwiftUI-based items register the hover.
+            moved = true
             Mouse.move(to: CGPoint(x: point.x, y: rect.maxY + 20))
             try await Task.sleep(for: .milliseconds(50))
             Mouse.move(to: point)
@@ -164,6 +170,7 @@ enum Inventory {
             Mouse.post(.leftMouseDown, at: point)
             try? await Task.sleep(for: .milliseconds(60))
             Mouse.post(.leftMouseUp, at: point)
+            try? await Task.sleep(for: .milliseconds(60))
             return true
         }
         return false

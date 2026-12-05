@@ -21,7 +21,11 @@ The allow-list approach and its limits were measured and documented by [Hidden B
 
 ## Opening a hidden item
 
-A status item's menu is drawn by its own app and anchored to its button, so a hidden item is briefly shown, clicked, and hidden again once its menu closes (`Enclosure.open`). For apps that still expose their AppKit status menu, it is pressed directly instead.
+A status item's menu is drawn by its own app and anchored to its button, so a hidden item is briefly shown, pressed through Accessibility (AXPress), and hidden again once its menu closes (`Enclosure.open`). For apps that still expose their AppKit status menu, it is pressed directly instead. Details:
+
+- An app that isn't running is launched first; the pill lists every hidden app.
+- An item that lands behind macOS's « overflow is shown by expanding the overflow, which is collapsed again when the item hides.
+- Enclosure Bar never moves the pointer for this, except for Kilobat's buttons, which ignore AXPress: they get a real click and the pointer is put back. An item that opens nothing on AXPress stays shown for 10 s (longer while the pointer is on it) for the user to click.
 
 ## Reading the menu bar
 

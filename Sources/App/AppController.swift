@@ -325,12 +325,17 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func present(_ error: Error) {
         Diagnostics.log("Error: \(error.localizedDescription)")
         if OnboardingWindow.isNeeded { showOnboarding(); return }
-        let alert = NSAlert()
-        alert.messageText = "Enclosure Bar"
-        alert.informativeText = error.localizedDescription
-        alert.addButton(withTitle: "OK")
-        EBActivateApp()
-        alert.runModal()
+        // Not from inside this task: a modal loop there holds the main queue, so
+        // main-actor work (opening, quitting) would wait for OK, and a Quit
+        // that waits for that work would lock the alert.
+        RunLoop.main.perform(inModes: [.default]) {
+            let alert = NSAlert()
+            alert.messageText = "Enclosure Bar"
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "OK")
+            EBActivateApp()
+            alert.runModal()
+        }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.7
+
+- Opening a hidden app that isn't running, such as 淘宝桌面版, now starts the app and opens its menu once its icon appears, instead of showing "… is not currently offering this menu bar item". Enclosure Bar also waits longer for slow apps to show their icon.
+- Hidden apps whose icon lands behind macOS's « overflow next to the notch now open too. Enclosure Bar briefly shows the overflow and closes it again after the menu closes.
+- Enclosure Bar no longer moves the pointer to open an app. If an app doesn't open from Enclosure Bar directly, its icon now stays in the menu bar for 10 seconds so you can click it yourself, and longer while the pointer is on it. Kilobat's buttons still need a real click; the pointer goes back where it was right after.
+- Quitting Enclosure Bar while one of its messages is open no longer freezes the message.
+
 ## 1.1.6
 
 - Right-click Enclosure Bar for the same options as the menu bar icon: Settings, Check for Updates, show or hide the menu bar icon, Pause and Quit. With the icon hidden, this is the quickest way to reach them.
