@@ -27,6 +27,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var revealsDuringCapture = Preferences.shared.revealsDuringCapture
 
     private var runtimeRuleStale = false
+    private var fingerprintTask: Task<Void, Never>?
     private var runningAppsObservation: NSKeyValueObservation?
     private enum QuitState { case running, waitingForWork, restoring }
     private var quitState = QuitState.running { didSet { enclosure.isStopping = quitState != .running } }
@@ -70,6 +71,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             let quit = !oldPIDs.isSubset(of: newPIDs)
             Task { @MainActor in
                 guard let self, !launched.isEmpty || quit else { return }
+                Inventory.invalidate()
+                if self.quitState == .running, quit && self.enclosure.groups.contains(where: { $0.hiding == .systemSwitch }),
+                   old.contains(where: { $0.bundleIdentifier == "com.apple.systempreferences" && !newPIDs.contains($0.processIdentifier) }) {
+                    MenuSettings.prepare()
+                }
                 self.runningAppsChanged(launched: launched, quit: quit)
             }
         }
@@ -89,6 +95,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             enclosure.perform { [self] in
                 try await enclosure.applySaved()
                 Diagnostics.duration("Launch to saved visibility applied", since: launchStart)
+                if enclosure.groups.contains(where: { $0.hiding == .systemSwitch }) { MenuSettings.prepare() }
                 pill.prepare(groups: enclosure.groups)
             }
         } else if !enclosure.store.hasOnboarded {
@@ -246,6 +253,32 @@ final class AppController: NSObject, NSApplicationDelegate {
         Diagnostics.duration("Pill shown", since: start)
         if enclosure.groups.contains(where: { $0.hiding == .systemSwitch }) { MenuSettings.prepare() }
         schedulePillPreviews()
+        watchBarWhileVisible()
+    }
+
+    private func watchBarWhileVisible() {
+        guard fingerprintTask == nil else { return }
+        fingerprintTask = Task {
+            defer { fingerprintTask = nil }
+            var previous: [[String]]?
+            while pill.isVisible || settings != nil {
+                try? await Task.sleep(for: .seconds(2))
+                guard pill.isVisible || settings != nil else { return }
+                if enclosure.gate.isBusy { continue }
+                let current = await Task.detached(priority: .utility) {
+                    try? Inventory.bars(includeOwn: true, useCache: true).map { bar in
+                        MenuBarOrder.slots(in: bar.groups).map(\.id)
+                    }
+                }.value
+                if let current {
+                    if let previous, previous != current {
+                        Inventory.invalidate()
+                        settings?.queueAppRefresh()
+                    }
+                    previous = current
+                }
+            }
+        }
     }
 
     private func schedulePillPreviews() {
@@ -270,7 +303,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 pill.hide()
                 Diagnostics.duration("Open " + entry.groupID + " finished", since: start)
             }
-            try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex, beforePress: { pill.hide() })
+            try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex, clickedAt: start, beforePress: { pill.hide() })
         }
     }
 
@@ -293,6 +326,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         settings = window
         window.show(cached: cachedSettings, diagnostics: { await self.enclosure.diagnosticsReport() })
         Diagnostics.duration("Settings window shown", since: start)
+        watchBarWhileVisible()
         let opening = Task {
             try await enclosure.gate.run {
                 try Task.checkCancellation()

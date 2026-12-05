@@ -87,7 +87,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func queueAppRefresh() {
+    func queueAppRefresh() {
         model.events.continuation.yield(.reloadRows(quiet: true, attempts: 0) { _ in true })
     }
 

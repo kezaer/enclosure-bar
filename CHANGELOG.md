@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Hidden items are checked as soon as they start appearing. Enclosure Bar remembers which icons needed the « overflow and stops waiting for a preview once its position and image settle.
+- Enclosure Bar leaves an open System Settings window on the pane you chose. If it needs a switch there, it asks you to open Menu Bar.
+
 - The pill opens without a fade and reuses its icons and layout between clicks. Opening an item takes priority over fetching missing previews.
 - Settings remembers its last rows and icons across launches. You can move a cached tile immediately. Enclosure Bar checks the live rows before applying the move and asks you to choose again if the menu bar changed.
 - Opening a macOS item reuses its Menu Bar switch when it is still available. Sound and other “Show When Active” items now need only one visit to their mode menu to switch to “Always Show”.
