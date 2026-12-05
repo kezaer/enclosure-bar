@@ -20,6 +20,31 @@ struct CaptureStability {
     }
 }
 
+/// Only display scans reuse metadata. Geometry, action targets and drag guards
+/// are always read live. Concurrent publications must respect scan start order.
+struct WrapperCache<Value> {
+    private var entries = [AXUIElement: Value]()
+    private var refreshedAt = -TimeInterval.infinity
+    private var lastScan = -TimeInterval.infinity
+    private(set) var generation = 0
+
+    func snapshot(at time: TimeInterval) -> [AXUIElement: Value] {
+        time - refreshedAt < 3 ? entries : [:]
+    }
+
+    mutating func publish(_ observed: [AXUIElement: Value], started: TimeInterval, generation: Int, fresh: Bool) {
+        guard generation == self.generation, started >= lastScan else { return }
+        if fresh { refreshedAt = started }
+        lastScan = started
+        entries = observed
+    }
+
+    mutating func invalidate() {
+        generation += 1
+        entries.removeAll()
+    }
+}
+
 enum Inventory {
     static let agentID = "com.apple.MenuBarAgent"
 
@@ -34,15 +59,12 @@ enum Inventory {
     }
 
     private static let lock = NSLock()
-    private static var generation = 0
-    private static var wrappers = [AXUIElement: RemoteItem]()
-    private static var readAt: TimeInterval = 0
+    private static var wrappers = WrapperCache<RemoteItem>()
     private static var misses = [pid_t: TimeInterval]()
 
     static func invalidate() {
         lock.withLock {
-            generation += 1
-            wrappers.removeAll()
+            wrappers.invalidate()
             misses.removeAll()
         }
     }
@@ -59,7 +81,7 @@ enum Inventory {
         let agentPID = agent.processIdentifier
         let now = ProcessInfo.processInfo.systemUptime
         let (epoch, cached) = lock.withLock {
-            (generation, useCache && now - readAt < 3 ? wrappers : [:])
+            (wrappers.generation, useCache ? wrappers.snapshot(at: now) : [:])
         }
         var observed = [AXUIElement: RemoteItem]()
         var bars = [NativeBar]()
@@ -109,9 +131,7 @@ enum Inventory {
         }
         if useCache {
             lock.withLock {
-                guard epoch == generation else { return }
-                if cached.isEmpty { readAt = now }
-                wrappers = observed
+                wrappers.publish(observed, started: now, generation: epoch, fresh: cached.isEmpty)
             }
         }
         // Inactive displays can publish empty remote views.
@@ -160,12 +180,12 @@ enum Inventory {
     private static func extrasBar(of app: NSRunningApplication) -> AXUIElement? {
         let pid = app.processIdentifier
         let now = ProcessInfo.processInfo.systemUptime
-        let (epoch, lastMiss) = lock.withLock { (generation, misses[pid]) }
+        let (epoch, lastMiss) = lock.withLock { (wrappers.generation, misses[pid]) }
         if let lastMiss, now - lastMiss < 2 { return nil }
         let owner = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(owner, 0.12)
         guard let bar = AX.element(owner, "AXExtrasMenuBar") else {
-            lock.withLock { if epoch == generation { misses[pid] = now } }
+            lock.withLock { if epoch == wrappers.generation { misses[pid] = now } }
             return nil
         }
         AXUIElementSetMessagingTimeout(bar, 0.12)

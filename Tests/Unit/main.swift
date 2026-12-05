@@ -349,6 +349,18 @@ func drawnBottomMargin(in view: NSView) -> CGFloat? {
 }
 
 func settleTests() {
+    var cache = WrapperCache<String>()
+    let key = AXUIElementCreateApplication(getpid())
+    let epoch = cache.generation
+    cache.publish([key: "new"], started: 2, generation: epoch, fresh: true)
+    cache.publish([key: "old"], started: 1, generation: epoch, fresh: true)
+    expect(cache.snapshot(at: 3)[key] == "new", "a late scan cannot replace newer metadata")
+    cache.publish([key: "new"], started: 4, generation: epoch, fresh: false)
+    expect(cache.snapshot(at: 5).isEmpty, "display reads cannot extend stale metadata indefinitely")
+    cache.invalidate()
+    cache.publish([key: "stale"], started: 6, generation: epoch, fresh: true)
+    expect(cache.snapshot(at: 6).isEmpty, "an in-flight scan cannot repopulate invalidated handles")
+
     var tracker = CaptureStability()
     let pixels = Data([1, 2, 3]), changed = Data([3, 2, 1])
     let rect = CGRect(x: 10, y: 1, width: 20, height: 20)
