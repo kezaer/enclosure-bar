@@ -1,5 +1,11 @@
 import AppKit
 
+// LaunchServices gives this process the installed bundle's privacy identity.
+if CommandLine.arguments.dropFirst().contains("--check-permissions") {
+    print("Accessibility=\(Permissions.accessibility) ScreenRecording=\(Permissions.screenCapture)")
+    exit(0)
+}
+
 MainActor.assumeIsolated {
     let launchStart = ProcessInfo.processInfo.systemUptime
     Relocation.migrateLegacyDefaults()
