@@ -26,8 +26,8 @@ final class PillPanel {
 
     /// Shown on a right-click anywhere in the pill.
     var menu: NSMenu? {
-        get { host.menu }
-        set { host.menu = newValue }
+        get { panel.contextMenu }
+        set { panel.contextMenu = newValue }
     }
 
     init(open: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void) {
@@ -101,7 +101,17 @@ final class PillPanel {
 
     private final class Panel: NSPanel {
         var onCancel: () -> Void = {}
+        var contextMenu: NSMenu?
         override var canBecomeKey: Bool { true }
+
+        // NSHostingView ignores its menu property, and the buttons take
+        // right-clicks themselves, so the menu opens here for the whole pill.
+        override func sendEvent(_ event: NSEvent) {
+            let rightClick = event.type == .rightMouseDown
+                || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+            guard rightClick, let contextMenu, let view = contentView else { return super.sendEvent(event) }
+            NSMenu.popUpContextMenu(contextMenu, with: event, for: view)
+        }
         override func cancelOperation(_ sender: Any?) { onCancel() }
         override func resignKey() {
             super.resignKey()
