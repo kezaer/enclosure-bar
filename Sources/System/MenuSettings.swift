@@ -246,6 +246,13 @@ enum MenuSettings {
     /// Choices of an "Always Show / Show When Active" menu, in its order.
     enum ShowMode: Int { case always = 0, whenActive = 1 }
 
+    static func showMode(_ popup: AXUIElement) async throws -> ShowMode {
+        guard let mode = await withModeMenu(popup, { items in
+            [ShowMode.always, .whenActive].first { !AX.string(items[$0.rawValue], "AXMenuItemMarkChar").isEmpty }
+        }) else { throw BarError("Could not read the original Menu Bar show mode.") }
+        return mode
+    }
+
     /// Reads the checked choice and selects its replacement in the same menu.
     /// Record a temporary change before pressing so it can be restored after a crash.
     @discardableResult

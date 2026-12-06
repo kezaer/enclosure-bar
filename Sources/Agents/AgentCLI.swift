@@ -42,5 +42,9 @@ enum AgentCLI {
         }
         try AgentTools.validate(name, args)
         try JSONLines.send(try client.call(name, args), to: STDOUT_FILENO)
+        if name == "begin_test_session", args["end_on_disconnect"] as? Bool == true {
+            // Keep the lease while a script holds stdin open. SIGTERM also closes the socket.
+            withExtendedLifetime(client) { while readLine() != nil {} }
+        }
     }
 }

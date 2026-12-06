@@ -4,6 +4,9 @@ import AppKit
 final class AppController: NSObject, NSApplicationDelegate {
     var launchStart = ProcessInfo.processInfo.systemUptime
     private let enclosure = Enclosure()
+    private lazy var agents = AgentControl(enclosure)
+    private let agentsMenu = AgentsMenu()
+    private var controlServer: ControlServer?
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let preferences = Preferences.shared
     private let menu = NSMenu()
@@ -44,6 +47,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         _ = Updater.shared
         AXUIElementSetMessagingTimeout(AX.system, 0.45)
         configureStatusItem()
+        agents.changed = { [weak self] in self?.agentSessionChanged() }
+        agentsMenu.onEnd = { [weak self] in self?.endAgentSession() }
+        do { controlServer = try ControlServer() }
+        catch ControlServerError.alreadyRunning { exit(0) }
+        catch { Diagnostics.log("Agent control unavailable: " + error.localizedDescription) }
 
         enclosure.onError = { [weak self] in self?.present($0) }
         enclosure.onGlyphsChanged = { [weak self] in
@@ -72,7 +80,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 guard let self, !launched.isEmpty || quit else { return }
                 Inventory.invalidate()
-                if self.quitState == .running, quit && self.enclosure.groups.contains(where: { $0.hiding == .systemSwitch }),
+                if self.quitState == .running, !self.enclosure.agentSessionActive, quit && self.enclosure.groups.contains(where: { $0.hiding == .systemSwitch }),
                    old.contains(where: { $0.bundleIdentifier == "com.apple.systempreferences" && !newPIDs.contains($0.processIdentifier) }) {
                     MenuSettings.prepare()
                 }
@@ -87,6 +95,21 @@ final class AppController: NSObject, NSApplicationDelegate {
             didReadRowCache = true
             if cachedSettings == nil { cachedSettings = diskRows?.contents() }
             prepareSettings()
+        }
+        if let server = controlServer {
+            func listen() {
+                server.serve(handler: { [self] name, args, owner in try await agents.call(name, args, owner: owner) },
+                             disconnect: { [self] owner in await agents.disconnected(owner) })
+            }
+            if FileManager.default.fileExists(atPath: AgentJournal().url.path) {
+                Task {
+                    do { try await enclosure.gate.run { try await agents.recover() } }
+                    catch { present(error) }
+                    listen()
+                }
+                return
+            }
+            listen()
         }
         if OnboardingWindow.isNeeded {
             savedChoicesPending = !enclosure.groups.isEmpty
@@ -114,7 +137,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func applySavedChoicesIfPending() {
-        guard savedChoicesPending, Permissions.accessibility, !preferences.isPaused else { return }
+        guard !enclosure.agentSessionActive, savedChoicesPending, Permissions.accessibility, !preferences.isPaused else { return }
         savedChoicesPending = false
         enclosure.perform { [enclosure] in try await enclosure.applySaved() }
     }
@@ -154,6 +177,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         iconItem.target = self
         menu.addItem(iconItem)
         menu.addItem(.separator())
+        agentsMenu.install(in: menu)
         pauseItem.target = self
         menu.addItem(pauseItem)
         menu.addItem(.separator())
@@ -164,6 +188,33 @@ final class AppController: NSObject, NSApplicationDelegate {
         preferences.onChange = { [weak self] in self?.applyPreferences() }
         preferences.onPauseChange = { [weak self] in self?.pauseChanged() }
         applyPreferences()
+    }
+
+    private func agentSessionChanged() {
+        let session = agents.session
+        agentsMenu.display(session)
+        pauseItem.isHidden = session != nil
+        iconItem.isHidden = session != nil
+        if session != nil {
+            pill.hide()
+            pillPreviews?.cancel()
+            settings?.finish()
+            capture.setRunning(false)
+        }
+        if session == nil { ruleSuspendedForCapture = enclosure.runtime.isSuspended }
+        statusItem.length = session == nil ? preferences.iconStyle.itemLength : 22
+        statusItem.isVisible = session != nil || preferences.showsStatusIcon
+        statusItem.button?.image = session == nil ? preferences.iconStyle.image : NSImage(systemSymbolName: "testtube.2", accessibilityDescription: "Test mode")
+        statusItem.button?.toolTip = session.map { "Test mode — " + $0.label } ?? "Enclosure Bar — click to open, right-click for options"
+    }
+
+    private func endAgentSession() {
+        Task {
+            do {
+                let result = try await enclosure.gate.run { try await agents.end() }
+                if let diff = result["unrestored"] as? [String], !diff.isEmpty { present(BarError(diff.joined(separator: "\n"))) }
+            } catch { present(error) }
+        }
     }
 
     @objc private func togglePaused() { preferences.isPaused.toggle() }
@@ -186,11 +237,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func updateCaptureMonitor() {
+        guard !enclosure.agentSessionActive else { return }
         capture.setRunning(preferences.revealsDuringCapture && enclosure.hasRuntimeRule)
         updateRuleForCapture(capturing: capture.isCapturing)
     }
 
     private func updateRuleForCapture(capturing: Bool) {
+        guard !enclosure.agentSessionActive else { return }
         let suspend = capturing && preferences.revealsDuringCapture
         guard suspend != ruleSuspendedForCapture else { return }
         ruleSuspendedForCapture = suspend
@@ -199,6 +252,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func applyPreferences() {
+        guard !enclosure.agentSessionActive else { return }
         if preferences.revealsDuringCapture && !revealsDuringCapture && !preferences.isPaused {
             enclosure.perform { [enclosure] in try await enclosure.moveHiddenToStart() }
         }
@@ -233,7 +287,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     @objc private func statusItemClicked() {
         let event = NSApp.currentEvent
-        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+        if enclosure.agentSessionActive || event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             pill.hide()
             if let button = statusItem.button { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -3), in: button) }
         } else {
@@ -243,6 +297,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func togglePill() {
         guard quitState == .running else { return }
+        if enclosure.agentSessionActive {
+            if let button = statusItem.button { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -3), in: button) }
+            return
+        }
         if pill.isVisible { pill.hide(); return }
         // While paused the pill has nothing to open; Settings holds the switch
         // to resume Enclosure Bar, even with the menu bar icon hidden.
@@ -315,6 +373,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
+        guard !enclosure.agentSessionActive else { return }
         pill.hide()
         if let settings { settings.bringForward(); return }
         guard quitState == .running else { return }
@@ -362,6 +421,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 }
                 try await window.run(contents, apply: { choice in
                     try await self.enclosure.gate.run {
+                        guard !self.enclosure.agentSessionActive else { throw BarError("End the test session to change Settings.") }
                         try await self.enclosure.endReveal()
                         return try await self.enclosure.apply(choice, to: contents)
                     }
@@ -387,6 +447,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func runningAppsChanged(launched: [String], quit: Bool) {
+        if enclosure.agentSessionActive { agents.appsChanged(); return }
         for id in launched { enclosure.appLaunched(id) }
         settings?.appsChanged(launched: launched, quit: quit)
         if !launched.isEmpty, pill.isVisible {
@@ -441,11 +502,15 @@ final class AppController: NSObject, NSApplicationDelegate {
             settings?.finish()
             return .terminateCancel
         }
-        guard enclosure.hasChangesToRestore, enclosure.gate.claimIfIdle() else { return .terminateNow }
+        guard enclosure.hasChangesToRestore || enclosure.agentSessionActive, enclosure.gate.claimIfIdle() else { return .terminateNow }
         quitState = .restoring
         pill.hide()
         Task {
             do {
+                if enclosure.agentSessionActive {
+                    let result = try await agents.end()
+                    guard agents.session == nil else { throw BarError("Session restoration is pending: \(result)") }
+                }
                 try await enclosure.restoreAll()
                 sender.reply(toApplicationShouldTerminate: true)
             } catch {

@@ -14,7 +14,13 @@ import AppKit
 ///   clock stays. See CaptureMonitor.
 @MainActor
 final class RuntimeVisibility {
-    private let service = EBVisibility()
+    private let service: EBVisibility
+    private let bundleURL: URL
+
+    init(service: EBVisibility = EBVisibility(), bundleURL: URL = Bundle.main.bundleURL) {
+        self.service = service
+        self.bundleURL = bundleURL
+    }
     private var applied: Set<String>?
     private(set) var excluded = Set<String>()
     private(set) var isSuspended = false
@@ -35,7 +41,7 @@ final class RuntimeVisibility {
         return !isInApplicationsFolder(url) && !url.resolvingSymlinksInPath().path.hasPrefix("/System/")
     }
 
-    var isActive: Bool { !excluded.isEmpty && !isSuspended }
+    var isActive: Bool { applied != nil && !isSuspended }
 
     private func clear() {
         service.clear()
@@ -43,14 +49,14 @@ final class RuntimeVisibility {
         excluded.removeAll()
     }
 
-    func setExcluded(_ ids: Set<String>) async throws {
-        guard !ids.isEmpty else { clear(); return }
+    func setExcluded(_ ids: Set<String>, allowing future: Set<String> = [], only allowedOwners: Set<String>? = nil) async throws {
+        guard !ids.isEmpty || allowedOwners != nil else { clear(); return }
         if isSuspended { excluded = ids; return }
-        guard Self.isInApplicationsFolder(Bundle.main.bundleURL) else {
+        guard Self.isInApplicationsFolder(bundleURL) else {
             throw BarError("Move Enclosure Bar to the Applications folder to hide this item. Outside it, macOS would hide Enclosure Bar's own icon too.")
         }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let allowed = running.subtracting(ids)
+        let allowed = (allowedOwners ?? running).union(future).subtracting(ids)
         if allowed != applied {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 service.apply(Array(allowed)) { error in

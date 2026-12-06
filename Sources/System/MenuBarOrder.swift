@@ -183,6 +183,17 @@ enum MenuBarOrder {
         }
     }
 
+    static func displaced(in observed: [String], desired: [String]) -> Set<String> {
+        let ranks = Dictionary(uniqueKeysWithValues: desired.enumerated().map { ($1, $0) })
+        var longest = [[String]]()
+        for (i, id) in observed.enumerated() {
+            let prior = observed[..<i].indices.filter { ranks[observed[$0], default: -1] < ranks[id, default: -1] }
+            let prefix = prior.map { longest[$0] }.max { $0.count < $1.count } ?? []
+            longest.append(prefix + [id])
+        }
+        return Set(observed).subtracting(longest.max { $0.count < $1.count } ?? [])
+    }
+
     static func apply(shown: [String], moved: Set<String>, appearing: Set<String>, names: [String: String]) throws -> [String] {
         try move(shown: shown, moved: moved, appearing: appearing, names: names)
         var order = try slotsPerDisplay().first?.map(\.id) ?? []

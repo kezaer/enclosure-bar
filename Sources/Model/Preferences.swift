@@ -72,6 +72,8 @@ final class Preferences {
     private static let iconStyleKey = "StatusIconStyle"
     private static let captureKey = "RevealDuringCapture"
 
+    var allowAgents: Bool { didSet { UserDefaults.standard.set(allowAgents, forKey: "AllowAgents") } }
+
     var showsStatusIcon: Bool {
         didSet { UserDefaults.standard.set(showsStatusIcon, forKey: Self.showIconKey); onChange() }
     }
@@ -94,6 +96,7 @@ final class Preferences {
 
     private init() {
         let defaults = UserDefaults.standard
+        allowAgents = defaults.object(forKey: "AllowAgents") as? Bool ?? true
         showsStatusIcon = defaults.object(forKey: Self.showIconKey) as? Bool ?? true
         iconStyle = defaults.string(forKey: Self.iconStyleKey).flatMap(StatusIconStyle.init) ?? .middleDot
         revealsDuringCapture = defaults.object(forKey: Self.captureKey) as? Bool ?? false

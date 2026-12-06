@@ -75,7 +75,7 @@ enum ControlSocket {
     static func configure(_ fd: Int32) {
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout.size(ofValue: on)))
-        fcntl(fd, F_SETFD, FD_CLOEXEC)
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
     }
 
     static func connect() throws -> Int32 {
@@ -87,6 +87,8 @@ enum ControlSocket {
         } catch { if fd >= 0 { close(fd) }; throw error }
     }
 }
+
+enum ControlServerError: Error { case alreadyRunning }
 
 final class ControlServer {
     typealias Handler = @MainActor (String, JSONObject, UUID) async throws -> JSONObject
@@ -100,7 +102,7 @@ final class ControlServer {
         guard lockFD >= 0 else { throw BarError("Cannot open the control lock.") }
         guard flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
             close(lockFD)
-            throw BarError("Another Enclosure Bar process owns the control socket.")
+            throw ControlServerError.alreadyRunning
         }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         do {

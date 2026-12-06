@@ -4,7 +4,10 @@ import AppKit
 final class Enclosure {
     let store = Store()
     let gate = SerialGate()
-    private let runtime = RuntimeVisibility()
+    let runtime: RuntimeVisibility
+
+    init(runtime: RuntimeVisibility? = nil) { self.runtime = runtime ?? RuntimeVisibility() }
+
     /// Apps whose items were in the menu bar at some point this session.
     private var seenInBar = Set<String>()
 
@@ -18,18 +21,20 @@ final class Enclosure {
     private var fetchingPreviews = false
     private var visiblePreviews: [String: (element: AXUIElement, icon: NSImage, capturedAt: Double)] = [:]
 
+    var agentSessionActive = false
     var isStopping = false
     var onGlyphsChanged: () -> Void = {}
     var onError: (Error) -> Void = { _ in }
 
     var groups: [Group] { store.state.groups }
+    var revealedGroupID: String? { revealed?.id }
     var hasChangesToRestore: Bool { !store.state.restoreOnQuit.isEmpty }
     var hasRuntimeRule: Bool { !runtime.excluded.isEmpty }
 
     func perform(_ work: @escaping @MainActor () async throws -> Void) {
         Task {
             guard !isStopping else { return }
-            do { try await gate.run(work) } catch { onError(error) }
+            do { try await gate.run { if !agentSessionActive { try await work() } } } catch { onError(error) }
         }
     }
 
@@ -281,15 +286,15 @@ final class Enclosure {
     }
 
     func fetchMissingPreviews(while isWanted: @escaping () -> Bool) {
-        guard !fetchingPreviews, !missingPreviews.isEmpty, Permissions.screenCapture else { return }
+        guard !agentSessionActive, !fetchingPreviews, !missingPreviews.isEmpty, Permissions.screenCapture else { return }
         fetchingPreviews = true
         Task {
             defer { fetchingPreviews = false }
             do {
                 for group in missingPreviews {
-                    guard isWanted(), !isStopping else { break }
+                    guard !agentSessionActive, isWanted(), !isStopping else { break }
                     try await gate.run {
-                        guard isWanted(), !isStopping else { return }
+                        guard !agentSessionActive, isWanted(), !isStopping else { return }
                         try await captureByRevealing(group, in: try await switchesIfNeeded(for: [group]), while: isWanted)
                     }
                 }
@@ -782,7 +787,7 @@ final class Enclosure {
         guard !Task.isCancelled else { return }
         do {
             try await gate.run {
-                guard !Task.isCancelled, !isStopping else { return }
+                guard !agentSessionActive, !Task.isCancelled, !isStopping else { return }
                 revealWatch = nil
                 if let preview = previewAfterClose, revealed?.id == preview.groupID,
                    let i = store.state.index(of: preview.groupID),

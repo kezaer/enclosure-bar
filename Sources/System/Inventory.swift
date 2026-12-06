@@ -207,8 +207,8 @@ enum Inventory {
         return group.items.isEmpty ? nil : group
     }
 
-    static func inventoryIncludingConcealed() async throws -> [String: LiveGroup] {
-        var result = try read(includeOwn: true, useCache: true)
+    static func inventoryIncludingConcealed(hosted: [String: LiveGroup]? = nil) async throws -> [String: LiveGroup] {
+        var result = try hosted ?? read(includeOwn: true, useCache: true)
         let candidates = NSWorkspace.shared.runningApplications.filter {
             guard let id = $0.bundleIdentifier else { return false }
             return result[id] == nil && !id.hasPrefix("com.apple.") && $0.activationPolicy != .prohibited

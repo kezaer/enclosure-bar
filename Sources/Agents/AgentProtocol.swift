@@ -27,7 +27,7 @@ enum AgentTools {
             tool("set_items", "Change an active session in one batch. Use a list_items ID or bundle ID.", [
                 "items": ["type": "array", "minItems": 1, "items": object(["item": string, "visible": bool], ["item", "visible"])] as JSONObject
             ], ["items"]),
-            tool("end_test_session", "Restore the original menu bar. Retry if unrestored is nonempty."),
+            tool("end_test_session", "Restore the original menu bar. Returns unrestored differences. Retry if active is still true."),
             tool("get_status", "Read version, privacy permissions, pause state and active session."),
             tool("wait_for_item", "Wait for a live icon by bundle_id or name. ensure_visible can expand overflow and reveal a hidden item in a session.", [
                 "bundle_id": string, "name": string, "timeout_seconds": ["type": "integer", "minimum": 0, "maximum": 300, "default": 15], "ensure_visible": flag(true)
