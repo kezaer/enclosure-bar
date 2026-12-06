@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Moving icons works again on macOS 27.2.1. Every move in Settings, and every reorder Enclosure Bar makes itself, failed there with "macOS couldn’t place … there" after about 3.5 seconds. A move now usually finishes in about half a second.
+
 ## 1.2.0
 
 - Coding agents and scripts can now control Enclosure Bar while they test an app. Through its MCP server or the `enclosure-bar ctl` command, an agent starts a temporary test session that hides everything else, keeps the app under test visible, finds its icon, and afterwards restores your menu bar exactly as it was, even if Enclosure Bar quit in between. Apps you hide yourself during a session stay hidden, and Settings is hidden while a session runs.

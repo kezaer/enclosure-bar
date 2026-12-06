@@ -288,12 +288,15 @@ enum Inventory {
 }
 
 enum Mouse {
-    static func post(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags? = nil) {
+    /// `number` tags a press, its drags and its release as one gesture, as
+    /// hardware events are; MenuBarAgent's drags need it.
+    static func post(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags? = nil, number: Int64? = nil) {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else { return }
         if let flags {
             event.flags = flags
-            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
         }
+        if let number { event.setIntegerValueField(.mouseEventNumber, value: number) }
         event.post(tap: .cghidEventTap)
     }
 

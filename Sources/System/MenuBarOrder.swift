@@ -55,6 +55,81 @@ enum MenuBarOrder {
         return app
     }
 
+    /// Timing for Command-drags. Events go out at about input rate for the whole
+    /// gesture. The careful profile, used after a drag that didn't place the
+    /// item, waits longer for the drag to begin and holds longer before dropping.
+    private struct DragProfile {
+        let interval: TimeInterval
+        let startTimeout: TimeInterval
+        let glideSteps: Int
+        let dwell: TimeInterval
+        let attempts: Int
+        static let fast = DragProfile(interval: 0.008, startTimeout: 0.35, glideSteps: 12, dwell: 0.03, attempts: 8)
+        static let careful = DragProfile(interval: 0.012, startTimeout: 0.8, glideSteps: 16, dwell: 0.1, attempts: 4)
+    }
+
+    /// MenuBarAgent's overlay-level windows on screen. A Command-drag shows the
+    /// dragged item in one of its own, which closes when the drag ends. Other
+    /// MenuBarAgent windows come and go as the bar changes.
+    private static func agentWindows(_ pid: pid_t) -> Set<Int> {
+        let level = Int(CGWindowLevelForKey(.overlayWindow))
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return Set(list.compactMap { info in
+            guard info[kCGWindowOwnerPID as String] as? pid_t == pid, info[kCGWindowLayer as String] as? Int == level else { return nil }
+            return info[kCGWindowNumber as String] as? Int
+        })
+    }
+
+    private enum DragOutcome: String { case dropped, ended = "ended early", unseen = "no drag window", stayed = "dropped in place" }
+
+    /// One press, glide and release. On macOS 27.2.1 MenuBarAgent completes a
+    /// Command-drag only when the mouse events carry an event number, as
+    /// hardware events do. Without one, its drag session always ends right
+    /// after it starts and the item snaps back. With one, the session still
+    /// ends early in about half the attempts, as it does for events injected
+    /// through the HID system. The drag window closing before the release
+    /// shows that, so the caller can press again at once.
+    private static func dragAttempt(from start: CGPoint, to end: CGPoint, profile: DragProfile, agent: pid_t?) -> DragOutcome {
+        let number = Int64(CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)) + 1
+        func post(_ type: CGEventType, _ x: CGFloat) {
+            Mouse.post(type, at: CGPoint(x: x, y: start.y), flags: .maskCommand, number: number)
+        }
+        let before = agent.map(agentWindows) ?? []
+        func dragWindowOpen() -> Bool { agent.map { !agentWindows($0).subtracting(before).isEmpty } ?? false }
+        let began = ProcessInfo.processInfo.systemUptime
+        post(.leftMouseDown, start.x)
+        // Wiggle a few points until the drag begins.
+        let direction: CGFloat = end.x < start.x ? -1 : 1
+        var nudge: CGFloat = 2, started = false
+        while ProcessInfo.processInfo.systemUptime - began < profile.startTimeout {
+            nudge = nudge == 2 ? 4 : 2
+            post(.leftMouseDragged, start.x + direction * nudge)
+            Thread.sleep(forTimeInterval: profile.interval)
+            if dragWindowOpen() { started = true; break }
+        }
+        let from = start.x + direction * nudge
+        var x = from
+        for step in 1...profile.glideSteps {
+            x = from + (end.x - from) * CGFloat(step) / CGFloat(profile.glideSteps)
+            post(.leftMouseDragged, x)
+            Thread.sleep(forTimeInterval: profile.interval)
+            if started && !dragWindowOpen() { post(.leftMouseUp, x); return .ended }
+        }
+        let hold = ProcessInfo.processInfo.systemUptime + profile.dwell
+        repeat {
+            post(.leftMouseDragged, end.x)
+            Thread.sleep(forTimeInterval: profile.interval)
+        } while ProcessInfo.processInfo.systemUptime < hold
+        if started && !dragWindowOpen() { post(.leftMouseUp, end.x); return .ended }
+        post(.leftMouseUp, end.x)
+        // The drag window closes once the item has dropped into its new slot.
+        let dropDeadline = ProcessInfo.processInfo.systemUptime + 0.3
+        while started && dragWindowOpen() && ProcessInfo.processInfo.systemUptime < dropDeadline {
+            Thread.sleep(forTimeInterval: 0.004)
+        }
+        return started ? .dropped : .unseen
+    }
+
     private static func drag(_ source: BarSlot, beside anchor: BarSlot, after: Bool, retry: Bool) -> Bool {
         let sourceReachable = isReachable(source), anchorReachable = isReachable(anchor)
         guard sourceReachable, anchorReachable else {
@@ -62,26 +137,45 @@ enum MenuBarOrder {
             return false
         }
         Diagnostics.log("  drag \(source.id) x=\(Int(source.rect.midX)) \(after ? "after" : "before") \(anchor.id) x=\(Int(anchor.rect.midX))")
+        let profile = retry ? DragProfile.careful : .fast
         let start = CGPoint(x: source.rect.midX, y: source.rect.midY)
         let inset = min(5, anchor.rect.width / 4)
         let end = CGPoint(x: after ? anchor.rect.maxX - inset : anchor.rect.minX + inset, y: start.y)
+        let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first?.processIdentifier
         let pointer = CGEvent(source: nil)
         // Quartz keeps the flags of synthetic events until real input arrives.
         defer { Mouse.post(.mouseMoved, at: pointer?.location ?? end, flags: pointer?.flags ?? []) }
-        Mouse.post(.mouseMoved, at: start, flags: .maskCommand)
-        Thread.sleep(forTimeInterval: 0.035)
-        guard isReachable(source), isReachable(anchor) else { return false }
-        Mouse.post(.leftMouseDown, at: start, flags: .maskCommand)
-        Thread.sleep(forTimeInterval: retry ? 0.06 : 0.035)
-        for step in 1...10 {
-            let x = start.x + (end.x - start.x) * CGFloat(step) / 10
-            Mouse.post(.leftMouseDragged, at: CGPoint(x: x, y: start.y), flags: .maskCommand)
-            Thread.sleep(forTimeInterval: retry ? 0.013 : 0.008)
+        // Hover without Command: Command over the bar can open MenuBarAgent
+        // overlays that look like the drag window.
+        Mouse.post(.mouseMoved, at: start, flags: [])
+        Thread.sleep(forTimeInterval: 0.015)
+        // The item has landed once its frame sits on the far side of the anchor's.
+        func placed() -> Bool {
+            let rect = AX.frame(source.item.element), anchorRect = AX.frame(anchor.item.element)
+            guard !rect.isEmpty, !anchorRect.isEmpty else { return false }
+            return after ? rect.midX > anchorRect.midX : rect.midX < anchorRect.midX
         }
-        Thread.sleep(forTimeInterval: retry ? 0.06 : 0.035)
-        Mouse.post(.leftMouseUp, at: end, flags: .maskCommand)
+        let began = ProcessInfo.processInfo.systemUptime
+        var outcomes = [String]()
+        for attempt in 0..<profile.attempts {
+            if attempt > 0 {
+                Thread.sleep(forTimeInterval: 0.04)
+                // Press again only where the item still is, never on a neighbor.
+                guard abs(AX.frame(source.item.element).midX - start.x) < 3 else { break }
+            }
+            guard isReachable(source), isReachable(anchor) else { break }
+            var outcome = dragAttempt(from: start, to: end, profile: profile, agent: agent)
+            if outcome == .dropped {
+                let deadline = ProcessInfo.processInfo.systemUptime + 0.2
+                while !placed() && ProcessInfo.processInfo.systemUptime < deadline { Thread.sleep(forTimeInterval: 0.01) }
+                if !placed() { outcome = .stayed }
+            }
+            outcomes.append(outcome.rawValue)
+            if outcome == .dropped || outcome == .unseen { break }
+        }
+        Diagnostics.log(String(format: "    %@ in %.0f ms", outcomes.joined(separator: ", "), (ProcessInfo.processInfo.systemUptime - began) * 1000))
         Inventory.invalidate()
-        return true
+        return !outcomes.isEmpty
     }
 
     /// Drags the items of `groups` (app IDs) left of every other item, keeping
@@ -147,7 +241,7 @@ enum MenuBarOrder {
                     let anchors = tooFarLeft ? [(leftSlot, true), (rightSlot, false)] : [(rightSlot, false), (leftSlot, true)]
                     if anchors.contains(where: { anchor, after in anchor.map { drag(source, beside: $0, after: after, retry: dragCount > 0) } ?? false }) {
                         dragCount += 1
-                        nextDrag = ProcessInfo.processInfo.systemUptime + 0.65
+                        nextDrag = ProcessInfo.processInfo.systemUptime + 0.5
                         // Handles from this display are enough to detect the end
                         // of the drag. Confirm with a fresh layout on the next pass.
                         repeat {
