@@ -375,6 +375,7 @@ func settleTests() {
     expect(poll.delay(elapsed: 0.31) == .milliseconds(80), "slow items use bounded polling")
 }
 
+await agentTests()
 settleTests()
 await settingsTests()
 cachedRowTests()

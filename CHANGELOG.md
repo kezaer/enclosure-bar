@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Coding agents and scripts can start a temporary menu bar test session, keep an app visible, find its icon, and restore the original setup. The Agents menu has MCP configuration for Claude Code and Codex and a switch to disable control.
+
 - Hidden items are checked as soon as they start appearing. Enclosure Bar remembers which icons needed the « overflow and stops waiting for a preview once its position and image settle.
 - Enclosure Bar leaves an open System Settings window on the pane you chose. If it needs a switch there, it asks you to open Menu Bar.
 
