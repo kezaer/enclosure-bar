@@ -277,6 +277,10 @@ final class AgentControl {
                 try persist(s)
             } catch { failed.append("\(group.id): \(error.localizedDescription)") }
         }
+        let kilobat = switches.compactMap { g, shown in Kilobat.key(for: g).map { ($0, shown) } }
+        for key in await Kilobat.settle(Dictionary(kilobat, uniquingKeysWith: { _, new in new })) {
+            failed.append("\(Kilobat.id(for: key)): Kilobat did not keep this change.")
+        }
         var result = s.summary
         let hiddenIDs = inventory.rows.filter(hidden).map(\.id)
         result["hidden"] = hiddenIDs
@@ -340,6 +344,7 @@ final class AgentControl {
             do { index = try await MenuSettings.load(for: system) }
             catch { failed.append(error.localizedDescription) }
         }
+        let kilobat = targets.compactMap { g in Kilobat.key(for: g).map { ($0, s.originalSwitches[g.id]!) } }
         for g in targets {
             do {
                 let shown = s.originalSwitches[g.id]!
@@ -357,6 +362,13 @@ final class AgentControl {
                 try persist(s)
             } catch { failed.append("\(g.id): \(error.localizedDescription)") }
         }
+        let expected = Dictionary(kilobat, uniquingKeysWith: { _, new in new })
+        for key in await Kilobat.settle(expected) {
+            // Keep the original so the scheduled retry restores it again.
+            s.originalSwitches[Kilobat.id(for: key)] = expected[key]
+            failed.append("\(Kilobat.id(for: key)): Kilobat did not keep the restored setting.")
+        }
+        if !failed.isEmpty { try persist(s) }
         if s.ownsOverflow { await Task.detached { Overflow.collapse() }.value }
         Inventory.invalidate()
         if failed.isEmpty {

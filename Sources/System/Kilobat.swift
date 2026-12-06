@@ -47,6 +47,27 @@ enum Kilobat {
         }
     }
 
+    /// Kilobat can write back a stale value for one button while it applies a
+    /// change to another, so a batch of changes is checked until it holds and
+    /// reapplied if needed. Returns the keys Kilobat did not keep.
+    @MainActor static func settle(_ expected: [String: Bool]) async -> [String] {
+        guard isRunning, !expected.isEmpty else { return [] }
+        var stable = 0
+        for _ in 0..<25 {
+            try? await Task.sleep(for: .milliseconds(80))
+            let wrong = expected.filter { isOn($0.key) != $0.value }
+            if wrong.isEmpty {
+                stable += 1
+                if stable == 3 { return [] }
+                continue
+            }
+            stable = 0
+            Diagnostics.log("Kilobat reverted \(wrong.keys.sorted()); applying again")
+            for (key, on) in wrong { try? set(key, on: on) }
+        }
+        return expected.filter { isOn($0.key) != $0.value }.keys.sorted()
+    }
+
     /// Turns a button on or off and returns the menu bar item that appeared or
     /// disappeared, found by comparing Kilobat's items before and after; with
     /// `capturingFirst`, also the vanishing item's image.
