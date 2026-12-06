@@ -191,8 +191,9 @@ final class AgentControl {
                                    paused: Preferences.shared.isPaused, order: inventory.order, includeMacOS: includeMac,
                                    hideNew: args["new_items"] as? String == "hide", initialVisibility: initialVisibility, initialOwners: initialOwners,
                                    disconnectOwner: args["end_on_disconnect"] as? Bool == true ? owner : nil, futureVisible: future,
-                                   excludedDuringTest: runtime.isSuspended ? [] : runtime.excluded.intersection(initialOwners), known: descriptors)
-        // An unlaunched saved app follows new_items when it finally offers an icon.
+                                   excludedDuringTest: runtime.isSuspended ? [] : runtime.excluded, known: descriptors)
+        // An unlaunched app follows new_items when it finally offers an icon,
+        // unless the user already hides it: that choice stays in the allow-list.
         for row in rows where !initialOwners.contains(row.bundleID) && changes[row.group.id] == false && args["hide"] as? [String] == nil && args["preset"] == nil {
             changes.removeValue(forKey: row.group.id)
         }
