@@ -1,15 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
-- Coding agents and scripts can start a temporary menu bar test session, keep an app visible, find its icon, and restore the original setup. The Agents menu has MCP configuration for Claude Code and Codex and a switch to disable control.
+- Coding agents and scripts can now control Enclosure Bar while they test an app. Through its MCP server or the `enclosure-bar ctl` command, an agent starts a temporary test session that hides everything else, keeps the app under test visible, finds its icon, and afterwards restores your menu bar exactly as it was, even if Enclosure Bar quit in between. Apps you hide yourself during a session stay hidden, and Settings is hidden while a session runs.
+- Agents can save and apply presets of which items are visible.
+- The new Agents menu has ready-made MCP configuration for Claude Code and Codex and a switch to turn agent control off.
+- Kilobat's buttons are restored correctly. When several Kilobat buttons changed at once, Kilobat could undo one of them, leaving its Wi-Fi button visible during a session or Network / Ping hidden after it. Enclosure Bar now checks the result, applies undone changes again and tells you if Kilobat still refuses.
 
-- Hidden items are checked as soon as they start appearing. Enclosure Bar remembers which icons needed the « overflow and stops waiting for a preview once its position and image settle.
-- Enclosure Bar leaves an open System Settings window on the pane you chose. If it needs a switch there, it asks you to open Menu Bar.
-
+- Hidden items open faster. Enclosure Bar checks them as soon as they start appearing, remembers which icons needed the « overflow, and stops waiting for a preview once its position and image settle.
 - The pill opens without a fade and reuses its icons and layout between clicks. Opening an item takes priority over fetching missing previews.
-- Settings remembers its last rows and icons across launches. You can move a cached tile immediately. Enclosure Bar checks the live rows before applying the move and asks you to choose again if the menu bar changed.
-- Opening a macOS item reuses its Menu Bar switch when it is still available. Sound and other “Show When Active” items now need only one visit to their mode menu to switch to “Always Show”.
+- Settings opens faster and shows your saved rows and icons instantly, even right after launch. You can move a tile immediately. Enclosure Bar checks the live rows before applying the move and asks you to choose again if the menu bar changed.
+- Opening a macOS item reuses its Menu Bar switch when it is still available. Sound and other "Show When Active" items now need only one visit to their mode menu to switch to "Always Show".
+- Enclosure Bar leaves an open System Settings window on the pane you chose. If it needs a switch there, it asks you to open Menu Bar.
 - On launch, Enclosure Bar hides saved third-party apps together. Moving an item and refreshing Settings after an app launches also require fewer menu bar reads.
 - Kilobat now follows the same pointer-free opening behavior as other apps. If its button ignores the open request, it stays visible for you to click.
 
