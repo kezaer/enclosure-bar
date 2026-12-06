@@ -11,6 +11,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let preferences = Preferences.shared
     private let menu = NSMenu()
     private let pauseItem = NSMenuItem(title: "Pause Enclosure Bar", action: #selector(togglePaused), keyEquivalent: "")
+    private let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
     private let iconItem = NSMenuItem(title: "Hide Menu Bar Icon", action: #selector(toggleStatusIcon), keyEquivalent: "")
     private lazy var pill = PillPanel(
         open: { [weak self] entry in self?.open(entry) },
@@ -172,7 +173,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         button.imagePosition = .imageOnly
 
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         iconItem.target = self
         menu.addItem(iconItem)
@@ -194,6 +196,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         let session = agents.session
         agentsMenu.display(session)
         pauseItem.isHidden = session != nil
+        // Settings stays closed during a test session, so don’t offer it.
+        settingsItem.isHidden = session != nil
         iconItem.isHidden = session != nil
         if session != nil {
             pill.hide()

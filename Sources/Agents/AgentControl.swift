@@ -133,7 +133,10 @@ final class AgentControl {
     }
 
     private func checkEnabled() throws {
-        guard !enclosure.isStopping, Preferences.shared.allowAgents else { throw BarError("Agent control is disabled or Enclosure Bar is quitting.") }
+        guard !enclosure.isStopping else { throw BarError("Enclosure Bar is quitting.") }
+        guard Preferences.shared.allowAgents else {
+            throw BarError("Agent control is disabled. Right-click Enclosure Bar, open Agents and turn on Allow agents to control Enclosure Bar.")
+        }
     }
 
     private func begin(_ args: JSONObject, owner: UUID) async throws -> JSONObject {
