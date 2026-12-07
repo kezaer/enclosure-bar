@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.3.1
 
-- **Connect your agents** in Settings and onboarding now offers a skill-only install and a generic MCP configuration for other clients.
-- Installed skills update on launch with CLI setup, permission checks and a test workflow. Scripts and MCP clients can pass a session ID when ending a test so cleanup only restores their own session.
+- The Enclosure Bar skill for coding agents is rewritten. It checks Enclosure Bar's status first, asks before installing anything, spells out clear safety rules, and has a table of the commands it can use.
+- **Connect your agents** in Settings and the welcome window installs the skill for your coding agents, with an **Also add MCP tools** option if you want the MCP server too, and **Other agent apps…** for setting up apps that aren't listed. The buttons for copying MCP configuration are gone.
+- Installed skills now update automatically when Enclosure Bar updates.
+- Scripts and MCP clients can pass a session ID when they end a test session, so cleanup only restores their own session.
 
 ## 1.3.0
 
