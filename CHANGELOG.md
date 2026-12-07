@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
-
-- Settings → Agents and the optional final welcome step install a menu bar testing skill and MCP server for Claude Code, Codex CLI, Cursor and Gemini CLI. You can also install a shared .agents skill, link the command for scripts, or manage providers with `enclosure-bar agents`. Installed skills update when the app does.
+## 1.3.0
 
 - Moving icons works again on macOS 27.2.1. Every move in Settings, and every reorder Enclosure Bar makes itself, failed there with "macOS couldn’t place … there" after about 3.5 seconds. A move now usually finishes in about half a second.
+- New agent setup. A new optional last step of the welcome window, and the new Settings → Agents pane, install the Enclosure Bar testing skill and MCP server for Claude Code, Codex CLI, Cursor and Gemini CLI, plus a shared skill in .agents. Enclosure Bar backs up each config it changes and leaves your other MCP servers alone. Installed skills update when the app does.
+- The `enclosure-bar` command can now be put on your PATH from Settings → Agents (Homebrew installs it for you). Scripts can manage the agent setup with `enclosure-bar agents install`, `enclosure-bar agents status` and `enclosure-bar agents uninstall`.
 
 ## 1.2.0
 
