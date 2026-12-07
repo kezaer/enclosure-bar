@@ -4,7 +4,13 @@ typealias JSONObject = [String: Any]
 
 enum AgentTools {
     static let version = "2025-06-18"
-    static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
+    // Foundation can identify the CLI symlink's bin directory as Bundle.main.
+    static let appBundle: Bundle = {
+        guard let binary = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return .main }
+        let url = binary.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return url.pathExtension == "app" ? Bundle(url: url) ?? .main : .main
+    }()
+    static let appVersion = appBundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
     static let definitions: [JSONObject] = {
         let string: JSONObject = ["type": "string", "minLength": 1]
         let bool: JSONObject = ["type": "boolean"]

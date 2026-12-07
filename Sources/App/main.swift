@@ -1,5 +1,22 @@
 import AppKit
 
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "--help" || arguments.first == "-h" {
+    print("Usage: enclosure-bar [mcp | ctl COMMAND | agents COMMAND]\n" + AgentSetupCLI.help)
+    exit(0)
+}
+if arguments.first == "agents" {
+    do { exit(try AgentSetupCLI.run(Array(arguments.dropFirst())) ? 0 : 1) }
+    catch {
+        if arguments.contains("--json") {
+            try? JSONLines.send(["error": error.localizedDescription], to: STDOUT_FILENO)
+        } else {
+            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+        }
+        exit(1)
+    }
+}
+
 if let command = CommandLine.arguments.dropFirst().first, ["mcp", "ctl"].contains(command) {
     do { try AgentCLI.run(Array(CommandLine.arguments.dropFirst())); exit(0) }
     catch {

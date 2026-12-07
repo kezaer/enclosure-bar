@@ -6,6 +6,7 @@ bundle=EnclosureBar.app
 mkdir -p "$bundle/Contents/MacOS"
 export MACOSX_DEPLOYMENT_TARGET=27.0
 Vendor/fetch-sparkle.sh
+Vendor/fetch-toml.sh
 
 # Reuse the previous signing identity so rebuilds keep the macOS permission grants.
 previous=$(codesign -dv --verbose=2 "$bundle" 2>&1 | sed -n 's/^Authority=//p' | head -1)
@@ -22,7 +23,7 @@ else
     # swiftc uses the output map and build record to compile only affected files.
     # A changed SDK, toolchain or bridging header gets fresh objects.
     key=$({ swiftc -version 2>&1; xcrun --show-sdk-path; xcrun --show-sdk-build-version
-            cat Sources/System/Visibility.h Vendor/Sparkle/.version build.sh
+            cat Sources/System/Visibility.h Sources/Agents/AgentTOML.h Vendor/fetch-toml.sh Vendor/Sparkle/.version build.sh
             echo "$sources"; } | shasum | cut -d' ' -f1)
     cache=".build/dev/$key"
     mkdir -p "$cache"
@@ -44,15 +45,23 @@ if [ ! -f "$cache/visibility.o" ] || [ Sources/System/Visibility.m -nt "$cache/v
     xcrun clang -fobjc-arc -O2 -c Sources/System/Visibility.m -o "$obj/visibility-new.o"
     mv "$obj/visibility-new.o" "$cache/visibility.o"
 fi
+if [ ! -f "$cache/toml.o" ] || [ Sources/Agents/AgentTOML.mm -nt "$cache/toml.o" ]; then
+    xcrun clang++ -std=c++17 -fobjc-arc -O2 -c Sources/Agents/AgentTOML.mm -o "$obj/toml.o"
+    mv "$obj/toml.o" "$cache/toml.o"
+fi
 swiftc -swift-version 5 $flags \
     -import-objc-header Sources/System/Visibility.h \
     -F Vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-    $sources "$cache/visibility.o" -o "$cache/enclosure-bar"
+    $sources "$cache/visibility.o" "$cache/toml.o" -lc++ -o "$cache/enclosure-bar"
 cp "$cache/enclosure-bar" "$obj/unsigned-binary"
 mv -f "$obj/unsigned-binary" "$bundle/Contents/MacOS/enclosure-bar"
 
 # Sparkle's MIT license must ship with the app.
 mkdir -p "$bundle/Contents/Resources"
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist")
+mkdir -p "$bundle/Contents/Resources/enclosure-bar"
+sed "s/@APP_VERSION@/$version/g" Resources/enclosure-bar/SKILL.md > "$bundle/Contents/Resources/enclosure-bar/SKILL.md"
+sed -n '/^\/\/ MIT License$/,/^\/\/----/{ /^\/\/----/!s,^\/\/ *,,p; }' Vendor/toml/toml-3.4.0.hpp > "$bundle/Contents/Resources/toml-LICENSE.txt"
 cp Vendor/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
 
 if [ ! -f "$cache/AppIcon.icns" ] || [ Assets/AppIcon.png -nt "$cache/AppIcon.icns" ]; then

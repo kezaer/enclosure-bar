@@ -9,11 +9,14 @@ prefs_before=$(ls ~/Library/Preferences | grep -i -E "$ours" | sort)
 export MACOSX_DEPLOYMENT_TARGET=27.0
 xcrun clang -fobjc-arc -c Sources/System/Visibility.m -o "$out/visibility.o"
 Vendor/fetch-sparkle.sh >/dev/null
+Vendor/fetch-toml.sh
+xcrun clang++ -std=c++17 -fobjc-arc -c Sources/Agents/AgentTOML.mm -o "$out/toml.o"
 swiftc -swift-version 5 -import-objc-header Sources/System/Visibility.h \
     -F Vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker "$PWD/Vendor/Sparkle" \
     $(find Sources -name '*.swift' ! -path 'Sources/App/main.swift' | sort) Tests/Unit/*.swift \
-    "$out/visibility.o" -o "$out/unit-tests"
-"$out/unit-tests"
+    "$out/visibility.o" "$out/toml.o" -lc++ -o "$out/unit-tests"
+mkdir "$out/home"
+env HOME="$out/home" CFFIXED_USER_HOME="$out/home" "$out/unit-tests"
 prefs_after=$(ls ~/Library/Preferences | grep -i -E "$ours" | sort)
 added=$(comm -13 <(echo "$prefs_before") <(echo "$prefs_after"))
 if [ -n "$added" ]; then

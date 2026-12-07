@@ -18,6 +18,13 @@ grep -q "^  version \"$version\"$" "$cask" && grep -q "^  sha256 \"$sum\"$" "$ca
     echo "The cask's version or sha256 line has an unexpected format; update $cask by hand." >&2
     exit 1
 }
+binary='  binary "#{appdir}/EnclosureBar.app/Contents/MacOS/enclosure-bar"'
+if ! grep -Fxq "$binary" "$cask"; then
+    grep -Fxq '  app "EnclosureBar.app"' "$cask" || { echo "Missing Enclosure Bar app stanza." >&2; exit 1; }
+    sed -i '' '/^  app "EnclosureBar.app"$/a\
+  binary "#{appdir}/EnclosureBar.app/Contents/MacOS/enclosure-bar"
+' "$cask"
+fi
 if git -C "$work/tap" diff --quiet; then
     echo "The cask already points at $version."
     exit 0

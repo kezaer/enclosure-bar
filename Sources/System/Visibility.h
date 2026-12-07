@@ -10,3 +10,5 @@ NS_ASSUME_NONNULL_BEGIN
 /// -activate is refused in that case, which leaves Settings behind other windows.
 void EBActivateApp(void);
 NS_ASSUME_NONNULL_END
+
+#import "../Agents/AgentTOML.h"
