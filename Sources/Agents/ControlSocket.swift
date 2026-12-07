@@ -177,7 +177,7 @@ final class ControlClient {
                 } while ProcessInfo.processInfo.systemUptime < deadline
             }
         }
-        guard let lines = connection else { throw BarError("Enclosure Bar is unavailable. Open /Applications/EnclosureBar.app and check its Agents menu.") }
+        guard let lines = connection else { throw BarError("Enclosure Bar is unavailable. Open /Applications/EnclosureBar.app and check Settings → Agents.") }
         sequence += 1
         let response: JSONObject
         do {

@@ -83,6 +83,15 @@ final class SettingsModel {
     private(set) var pending = 0
     private(set) var error: String?
     var notice: String?
+    @ObservationIgnored var onMenuBarSelected: (() -> Void)?
+    var showsAgents = false {
+        didSet {
+            if !showsAgents, let handler = onMenuBarSelected {
+                onMenuBarSelected = nil
+                handler()
+            }
+        }
+    }
     private(set) var isCollectingDiagnostics = false
     var drag: Drag?
     var hovered: String?

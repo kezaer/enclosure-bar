@@ -45,17 +45,19 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
     private var timer: Timer?
     private var onContinue: () -> Void = {}
 
-    func show(onContinue: @escaping () -> Void) {
+    func show(agentsOnly: Bool = false, onContinue: @escaping () -> Void) {
         self.onContinue = onContinue
         if let window {
             EBActivateApp()
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let window = Self.makeWindow(model: model) { [weak self] in self?.finish() }
+        let window = Self.makeWindow(model: model) { [weak self] in self?.offerAgentSetup() }
         window.delegate = self
         window.centerOnActiveScreen()
         self.window = window
+
+        if agentsOnly { offerAgentSetup(); return }
 
         model.onAccessibilityGranted = { [weak self] in
             EBActivateApp()
@@ -77,6 +79,25 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
         return window
+    }
+
+    private func offerAgentSetup() {
+        guard let window else { return }
+        Task { [self] in
+            let detected = await Task.detached { AgentInstaller().shouldOfferOnboarding }.value
+            guard self.window === window else { return }
+            guard detected else { finish(); return }
+            timer?.invalidate()
+            timer = nil
+            let controller = NSHostingController(rootView: AgentSetupView(onContinue: { [weak self] in self?.finish() })
+                .padding(UILayout.Onboarding.padding).frame(width: UILayout.Settings.minWidth))
+            controller.sizingOptions = [.preferredContentSize]
+            window.contentViewController = controller
+            window.centerOnActiveScreen()
+            DockPresence.show(for: self)
+            EBActivateApp()
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func finish() {

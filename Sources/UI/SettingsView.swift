@@ -5,6 +5,28 @@ struct SettingsView: View {
     @Bindable var model: SettingsModel
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Settings section", selection: $model.showsAgents) {
+                Text("Menu Bar").tag(false)
+                Text("Agents").tag(true)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 210)
+            .padding(.top, 12)
+
+            if model.showsAgents {
+                AgentSetupView(onDone: { model.finish() })
+                    .padding(UILayout.Settings.horizontalPadding)
+                    .frame(width: UILayout.Settings.minWidth)
+            } else {
+                menuBarSettings
+            }
+        }
+        .fixedSize(horizontal: true, vertical: true)
+    }
+
+    private var menuBarSettings: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 18) {
                 RowCard(model: model, row: .shown,

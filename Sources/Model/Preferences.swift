@@ -72,7 +72,14 @@ final class Preferences {
     private static let iconStyleKey = "StatusIconStyle"
     private static let captureKey = "RevealDuringCapture"
 
-    var allowAgents: Bool { didSet { UserDefaults.standard.set(allowAgents, forKey: "AllowAgents") } }
+    var allowAgents: Bool {
+        didSet {
+            UserDefaults.standard.set(allowAgents, forKey: "AllowAgents")
+            if !allowAgents { onAgentControlDisabled() }
+        }
+    }
+
+    @ObservationIgnored var onAgentControlDisabled: () -> Void = {}
 
     var showsStatusIcon: Bool {
         didSet { UserDefaults.standard.set(showsStatusIcon, forKey: Self.showIconKey); onChange() }

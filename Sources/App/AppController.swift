@@ -49,10 +49,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         AXUIElementSetMessagingTimeout(AX.system, 0.45)
         configureStatusItem()
         agents.changed = { [weak self] in self?.agentSessionChanged() }
+        agentsMenu.onOpen = { [weak self] in self?.openAgents() }
+        preferences.onAgentControlDisabled = { [weak self] in
+            if self?.agents.session != nil { self?.endAgentSession() }
+        }
         agentsMenu.onEnd = { [weak self] in self?.endAgentSession() }
         do { controlServer = try ControlServer() }
         catch ControlServerError.alreadyRunning { exit(0) }
         catch { Diagnostics.log("Agent control unavailable: " + error.localizedDescription) }
+
+        Task.detached(priority: .utility) { AgentInstaller().refreshInstalled() }
 
         enclosure.onError = { [weak self] in self?.present($0) }
         enclosure.onGlyphsChanged = { [weak self] in
@@ -123,14 +129,14 @@ final class AppController: NSObject, NSApplicationDelegate {
                 pill.prepare(groups: enclosure.groups)
             }
         } else if !enclosure.store.hasOnboarded {
-            openSettings()
+            showOnboarding(agentsOnly: true)
         }
     }
 
-    private func showOnboarding() {
+    private func showOnboarding(agentsOnly: Bool = false) {
         let window = onboarding ?? OnboardingWindow()
         onboarding = window
-        window.show { [weak self] in
+        window.show(agentsOnly: agentsOnly) { [weak self] in
             guard let self else { return }
             onboarding = nil
             openSettings()
@@ -150,6 +156,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: "About Enclosure Bar", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        appMenu.addItem(withTitle: "Agents…", action: #selector(openAgents), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Enclosure Bar", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "Quit Enclosure Bar", action: #selector(quit), keyEquivalent: "q").target = self
@@ -376,19 +383,45 @@ final class AppController: NSObject, NSApplicationDelegate {
         preparedSettings = window
     }
 
-    @objc private func openSettings() {
-        guard !enclosure.agentSessionActive else { return }
+    @objc private func openAgents() { showSettings(agentsFirst: true) }
+
+    @objc private func openSettings() { showSettings(agentsFirst: false) }
+
+    private func showSettings(agentsFirst: Bool) {
+        guard !enclosure.agentSessionActive, quitState == .running else { return }
         pill.hide()
-        if let settings { settings.bringForward(); return }
-        guard quitState == .running else { return }
-        if OnboardingWindow.isNeeded { showOnboarding(); return }
-        applySavedChoicesIfPending()
+        if let settings {
+            if agentsFirst { settings.selectAgents() }
+            settings.bringForward()
+            return
+        }
+        if !agentsFirst && OnboardingWindow.isNeeded { showOnboarding(); return }
         let start = ProcessInfo.processInfo.systemUptime
         let window = preparedSettings ?? SettingsWindow()
         preparedSettings = nil
         settings = window
+        if agentsFirst { window.selectAgents() }
         window.show(cached: cachedSettings, diagnostics: { await self.enclosure.diagnosticsReport() })
         Diagnostics.duration("Settings window shown", since: start)
+        if agentsFirst {
+            // Managing local files is independent of Accessibility and live inventory.
+            window.cancelOpening = { [weak self] in
+                self?.settings = nil
+                self?.handleDeferredWork()
+                Task { self?.prepareSettings() }
+            }
+            window.whenMenuBarSelected { [weak self, weak window] in
+                guard let self, let window else { return }
+                if OnboardingWindow.isNeeded { window.finish(); showOnboarding(); return }
+                loadMenuBarSettings(window, start: ProcessInfo.processInfo.systemUptime)
+            }
+        } else {
+            loadMenuBarSettings(window, start: start)
+        }
+    }
+
+    private func loadMenuBarSettings(_ window: SettingsWindow, start: TimeInterval) {
+        applySavedChoicesIfPending()
         watchBarWhileVisible()
         let opening = Task {
             try await enclosure.gate.run {

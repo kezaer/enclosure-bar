@@ -43,6 +43,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         bringForward()
     }
 
+    func whenMenuBarSelected(_ handler: @escaping () -> Void) { model.onMenuBarSelected = handler }
+    func selectAgents() { model.showsAgents = true }
+
     func dismiss() {
         appChangesTask?.cancel()
         deferredRefresh?.cancel()

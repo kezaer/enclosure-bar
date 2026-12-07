@@ -27,25 +27,32 @@ Or download the disk image from the [latest release](https://github.com/kezaer/e
 - While apps are hidden, macOS also hides menu bar apps that run from outside /Applications, and clicking the clock doesn't open Notification Center. Both come from the macOS mechanism Enclosure Bar uses to hide apps.
 - Something wrong? **Copy Diagnostics** in Settings and paste it into an [issue](https://github.com/kezaer/enclosure-bar/issues). Read it first: it lists your Mac, displays and menu bar apps.
 
-## For coding agents (MCP)
+## For coding agents
 
-An agent can temporarily clear the menu bar, launch an app under test and get the screen coordinates of its icon. Enclosure Bar batches app visibility changes and suspends its usual preview, reorder and reveal work until the test ends.
+Open **Agents…** from the Enclosure Bar menu, or choose **Settings → Agents**. Select the coding tools you use and choose **Install for N**. The skill teaches an agent when to clear the menu bar, how to find the test app’s icon and how to restore your icons. The MCP server lets it do that through the installed app’s Accessibility grant. The shared **.agents** option installs the skill alone.
 
-Register the installed app with Claude Code:
+| Provider | Personal skill directory (under your home) | User MCP configuration |
+| --- | --- | --- |
+| Claude Code | `.claude/skills/enclosure-bar/` | `.claude.json` |
+| Codex CLI | `.codex/skills/enclosure-bar/` | `.codex/config.toml` |
+| Cursor | `.cursor/skills/enclosure-bar/` | `.cursor/mcp.json` |
+| Gemini CLI | `.gemini/skills/enclosure-bar/` | `.gemini/settings.json` |
+| .agents | `.agents/skills/enclosure-bar/` | — |
+
+Each directory contains a versioned `SKILL.md`. The installer registers `enclosure-bar` with the executable inside the running app bundle and the argument `mcp`. It saves the previous config beside it as a private `.bak` before an edit. On launch, Enclosure Bar updates installed skills and repairs registered executable paths if the app moved. **Remove** removes the provider’s copy. An agent that also discovers the shared skill can still use that copy.
+
+For a shell setup, use the app executable directly or choose **Install enclosure-bar command** in Settings. It links the executable in a writable Homebrew bin directory or falls back to `~/.local/bin`. Include that directory on your PATH to use the short command.
 
 ```sh
-claude mcp add enclosure-bar -- "/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar" mcp
+bar=/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar
+"$bar" agents status --json
+"$bar" agents install                         # detected providers plus .agents
+"$bar" agents install --providers claude,codex
+"$bar" agents install --providers agents --no-mcp
+"$bar" agents uninstall --providers codex --no-skill   # remove just the MCP entry
 ```
 
-For Codex, add this to `~/.codex/config.toml`:
-
-```toml
-[mcp_servers.enclosure-bar]
-command = "/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar"
-args = ["mcp"]
-```
-
-Right-click Enclosure Bar and open **Agents** to copy either configuration or turn off **Allow agents to control Enclosure Bar**. Control is enabled by default for local processes running under your account. The installed app performs the menu bar operations using its Accessibility grant. Screen Recording is used for icon previews. Use `get_status` to check the running app's grants.
+Open a new agent session to pick up the skill and MCP tools. **Allow agents to control Enclosure Bar** is enabled by default for local processes under your account. Settings also lets you copy the Claude Code and Codex MCP configurations. Use `get_status` to check permissions. Screen Recording supplies icon previews.
 
 ### A typical test
 
