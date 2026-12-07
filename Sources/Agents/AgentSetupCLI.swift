@@ -38,7 +38,7 @@ enum AgentSetupCLI {
                 do { try installer.apply(command == "install" ? .install : .remove, to: provider, skill: skill, mcp: mcp) }
                 catch { failure = error.localizedDescription }
             }
-            var row = installer.status(provider)
+            var row = installer.status(provider, includeMCP: command == "status" || mcp)
             if let failure { row.issue = failure }
             if failure != nil || (command == "status" && row.issue != nil) { success = false }
             rows.append(row)

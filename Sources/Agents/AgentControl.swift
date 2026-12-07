@@ -104,7 +104,11 @@ final class AgentControl {
                 }
                 try JSONEncoder().encode(data).write(to: presetsURL, options: .atomic)
                 return ["name": key]
-            case "end_test_session": return try await end()
+            case "end_test_session":
+                if let expected = args["session_id"] as? String, let session, UUID(uuidString: expected) != session.id {
+                    throw BarError("A different test session is active.")
+                }
+                return try await end()
             case "list_items":
                 let rows = try await readInventory().rows
                 return ["items": rows.filter { args["include_macos"] as? Bool != false || $0.kind != "macos" }.map { $0.json(hidden: hidden($0)) }]

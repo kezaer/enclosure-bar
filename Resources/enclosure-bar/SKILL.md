@@ -1,40 +1,74 @@
 ---
 name: enclosure-bar
-description: Use Enclosure Bar when testing, screenshotting, or automating a macOS app with a menu bar icon or status item, or when a crowded menu bar hides the icon you need.
-version: "@APP_VERSION@"
+description: Use when testing, screenshotting, or automating a macOS app with a menu bar icon or status item, when menu bar icons flash, disappear, or reshuffle during a test, or when a crowded menu bar hides the icon you need.
+version: "1.3.1"
 ---
 
-# Test a menu bar item
+# Test a macOS menu bar item
 
-Run Enclosure Bar and the app under test from /Applications (a subfolder works). macOS can hide status items from other locations whenever Enclosure Bar is hiding apps. In particular, launch the installed test build, not a copy in DerivedData.
+## Quick start
 
-Prefer the Enclosure Bar MCP tools. Before launching the app under test, call `begin_test_session` with `{"hide":"all","keep_visible":["com.example.MyApp"],"label":"Menu bar test"}`, using its real bundle ID. Inspect `unapplied` for exceptions. If another session is active, leave it with its owner.
+Run `enclosure-bar ctl status --json` first, or call `get_status` if MCP is connected. A response confirms the app is running (the command can launch it). Read `app_version`, `permissions.accessibility`, `permissions.screen_recording`, and `active_session`. If another session is active, leave it with its owner.
 
-Launch the app, then call `wait_for_item` with `{"bundle_id":"com.example.MyApp","timeout_seconds":20}`. Use the center of the returned `frame` in Quartz screen points for the click. The tool can expand the overflow. Read a fresh frame after layout changes.
+## Setup when needed
 
-Always call `end_test_session` in cleanup after a successful begin, including on failure or cancellation. Check `unrestored` and report any differences. If `active` remains true, check restoration again. Never leave a test session running.
+- Use connected Enclosure Bar MCP tools when available. Otherwise locate the CLI with `command -v enclosure-bar`, then try `/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar`.
+- If the app is missing, ask before running `brew install --cask kezaer/tap/enclosure-bar`. Verify installation with a successful `ctl status`.
+- For missing permissions, direct the user to **System Settings → Privacy & Security → Accessibility** for menu bar control, or **Screen & System Audio Recording** under Privacy & Security for icon previews. Have them enable **Enclosure Bar**, then recheck status. Never grant or bypass permissions yourself.
+- MCP is optional. If the user wants it, ask before editing client setup. Inspect `enclosure-bar agents status --json` and the client's existing MCP entries. Leave an existing entry alone. For a client without one, run e.g. `enclosure-bar agents install --providers codex` (use `claude`, `cursor`, or `gemini` as appropriate). Open a new client session for the tools. Use the CLI in the meantime.
 
-## CLI fallback
+## Output contract
 
-Use the installed command or the executable inside EnclosureBar.app/Contents/MacOS. A shell test can use an exit trap:
+A successful `ctl` command exits 0 and prints one JSON object on stdout, with operation-specific fields directly at the top level. JSON is the default. Usage errors and runtime failures both exit 1 with a message on stderr. Inspect result fields even on success. Run `enclosure-bar ctl --help` for aliases and input schemas.
+
+## Test workflow
+
+Use the installed test build's real path and bundle ID. Run the entire test in one shell so cleanup covers failed assertions and interrupts. The example checks for session-ID cleanup before changing visibility. On older builds, use `test-begin --end-on-disconnect` with stdin held open through the test, then close it in cleanup to release your session.
 
 ```sh
 set -eu
 bar=$(command -v enclosure-bar || echo /Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar)
-"$bar" ctl test-begin --hide all --show com.example.MyApp --label "Menu bar test"
-trap '"$bar" ctl test-end' EXIT
+"$bar" ctl --help | jq -e 'any(.commands[]; .name == "end_test_session" and .inputSchema.properties.session_id != null)' >/dev/null
+app=/Applications/MyApp.app
+bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")
+begin=
+cleanup() {
+    [ -n "$begin" ] || return 0
+    id=$(printf '%s\n' "$begin" | jq -er '.session_id')
+    end=$("$bar" ctl test-end --session-id "$id") || exit 1
+    printf '%s\n' "$end" >&2
+    printf '%s\n' "$end" | jq -e '.active == false and .unrestored == []' >/dev/null || exit 1
+}
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-open /Applications/MyApp.app
-"$bar" ctl wait_for_item '{"bundle_id":"com.example.MyApp","timeout_seconds":20}'
-# Click the frame and run assertions here, inside this shell.
+begin=$("$bar" ctl test-begin --hide all --show "$bundle" --label "Menu bar test")
+printf '%s\n' "$begin" >&2
+printf '%s\n' "$begin" | jq -e '.unapplied == []' >/dev/null
+open "$app"
+"$bar" ctl wait_for_item --bundle-id "$bundle" --timeout-seconds 20
+# Click the returned frame center with your UI driver, then run assertions here.
 ```
 
-All ctl commands emit JSON. Example fields from begin, wait and end, respectively:
+`--show` supplies `keep_visible`, including for an app that has yet to launch. The frame uses Quartz screen points. Click at `(x + width/2, y + height/2)` and fetch a fresh frame if icons shift. With MCP, put `end_test_session` with the returned `session_id` in a finally block. Report any `unapplied` or `unrestored` entries. If `active` remains true, recheck status and retry cleanup for that ID.
 
-```json
-{"keep_visible":["com.example.MyApp"],"unapplied":[]}
-{"bundle_id":"com.example.MyApp","on_screen":true,"frame":{"x":1200,"y":0,"width":28,"height":24}}
-{"session_id":"8BE37785-FD8D-4C6F-BE7A-E926676B85C8","active":false,"unrestored":[]}
-```
+## Command map
 
-Use `enclosure-bar ctl status` for the session and permissions, or `enclosure-bar ctl --help` for tool arguments.
+| CLI after `enclosure-bar ctl` | MCP tool |
+| --- | --- |
+| `status` | `get_status` |
+| `list` | `list_items` |
+| `test-begin` | `begin_test_session` |
+| `set_items` | `set_items` |
+| `wait_for_item` | `wait_for_item` |
+| `test-end` | `end_test_session` |
+| `list_presets` | `list_presets` |
+| `save_preset` | `save_preset` |
+| `apply_preset` | `apply_preset` |
+| `delete_preset` | `delete_preset` |
+
+## Safety rules
+
+- Always end a session you start. Never end or replace another owner's session.
+- Limit clicks and moves to the app under test. Leave the user's apps running. Change Enclosure Bar preferences or presets only when asked.
+- Enable `include_macos` for a test session only when it needs a macOS item. Changing those items is slow and touches System Settings.
+- macOS can hide builds outside `/Applications` while Enclosure Bar is hiding apps. Install the test build in `/Applications` and launch that copy.

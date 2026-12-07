@@ -35,7 +35,9 @@ struct AgentInstallStatus: Codable, Identifiable {
     var issue: String?
     var id: AgentProvider { provider }
     var hasInstall: Bool { skillVersion != nil || mcpCommand != nil }
-    var complete: Bool { skillVersion != nil && (mcpCommand != nil || provider == .agents) && !needsUpdate && issue == nil }
+    func complete(includeMCP: Bool = true) -> Bool {
+        skillVersion != nil && (!includeMCP || mcpCommand != nil || provider == .agents) && !needsUpdate && issue == nil
+    }
 
     var label: String {
         if issue != nil { return "Check configuration" }
@@ -54,7 +56,6 @@ struct AgentInstaller {
     var searchPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
     var applications = URL(fileURLWithPath: "/Applications", isDirectory: true)
     var executable = Bundle.main.executableURL!.resolvingSymlinksInPath()
-    var version = AgentTools.appVersion
     var skillResource = AgentTools.appBundle.resourceURL!.appendingPathComponent("enclosure-bar/SKILL.md")
     var systemBinDirectories = ["/opt/homebrew/bin", "/usr/local/bin"]
     private var fm: FileManager { .default }
@@ -134,22 +135,27 @@ struct AgentInstaller {
         return (command, output)
     }
 
-    func status(_ provider: AgentProvider) -> AgentInstallStatus {
+    func status(_ provider: AgentProvider, includeMCP: Bool = true) -> AgentInstallStatus {
         var row = AgentInstallStatus(provider: provider, detected: detected(provider))
         do {
             row.skillVersion = try skillVersion(skillFile(provider))
-            row.needsUpdate = row.skillVersion.map(isOlder) ?? false
+            row.needsUpdate = try row.skillVersion.map(isOlder) ?? false
             if let path = provider.configPath {
-                let data = try read(home.appendingPathComponent(path))
-                row.mcpCommand = try configEdit(data, provider: provider, action: .inspect).command
-                if let command = row.mcpCommand, command != executable.path { row.needsUpdate = true }
+                do {
+                    let data = try read(home.appendingPathComponent(path))
+                    row.mcpCommand = try configEdit(data, provider: provider, action: .inspect).command
+                    if includeMCP, let command = row.mcpCommand, command != executable.path { row.needsUpdate = true }
+                } catch where !includeMCP {
+                    // A skill-only install can proceed independently of the client's MCP configuration.
+                }
             }
         } catch { row.issue = error.localizedDescription }
         return row
     }
 
-    private func isOlder(_ installed: String) -> Bool {
-        installed.compare(version, options: .numeric) == .orderedAscending
+    private func isOlder(_ installed: String) throws -> Bool {
+        guard let version = try skillVersion(skillResource) else { throw BarError("Bundled Enclosure Bar skill is missing.") }
+        return installed.compare(version, options: .numeric) == .orderedAscending
     }
 
     // The GUI, launch repair and headless installer share this advisory lock,
@@ -179,7 +185,7 @@ struct AgentInstaller {
         try withLock {
             let file = skillFile(provider)
             let installed = skill ? try skillVersion(file) : nil
-            let wantsSkill = skill && ((action == .install && installed == nil) ||
+            let wantsSkill = try skill && ((action == .install && installed == nil) ||
                 ((action == .refresh || action == .install) && installed.map(isOlder) == true))
             let skillData = wantsSkill ? try Data(contentsOf: skillResource) : nil
 

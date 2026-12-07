@@ -58,9 +58,8 @@ mv -f "$obj/unsigned-binary" "$bundle/Contents/MacOS/enclosure-bar"
 
 # Sparkle's MIT license must ship with the app.
 mkdir -p "$bundle/Contents/Resources"
-version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Contents/Info.plist")
 mkdir -p "$bundle/Contents/Resources/enclosure-bar"
-sed "s/@APP_VERSION@/$version/g" Resources/enclosure-bar/SKILL.md > "$bundle/Contents/Resources/enclosure-bar/SKILL.md"
+cp Resources/enclosure-bar/SKILL.md "$bundle/Contents/Resources/enclosure-bar/SKILL.md"
 sed -n '/^\/\/ MIT License$/,/^\/\/----/{ /^\/\/----/!s,^\/\/ *,,p; }' Vendor/toml/toml-3.4.0.hpp > "$bundle/Contents/Resources/toml-LICENSE.txt"
 cp Vendor/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
 

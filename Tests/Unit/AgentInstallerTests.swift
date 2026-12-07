@@ -9,14 +9,15 @@ func agentInstallerTests() {
         let bin = home.appendingPathComponent("bin")
         let app = home.appendingPathComponent("Apps With Spaces")
         var installer = AgentInstaller(home: home, searchPath: bin.path, applications: app,
-                                      executable: app.appendingPathComponent("enclosure-bar"), version: "1.0",
+                                      executable: app.appendingPathComponent("enclosure-bar"),
                                       skillResource: home.appendingPathComponent("resource"), systemBinDirectories: [])
         func write(_ text: String, _ url: URL) throws {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(text.utf8).write(to: url)
         }
-        let template = try String(contentsOfFile: "Resources/enclosure-bar/SKILL.md", encoding: .utf8)
-        try write(template.replacingOccurrences(of: "@APP_VERSION@", with: "1.0"), installer.skillResource)
+        let bundled = try String(contentsOfFile: "Resources/enclosure-bar/SKILL.md", encoding: .utf8)
+        let oldSkill = "---\nname: enclosure-bar\nversion: \"1.3.0\"\n---\nOld instructions\n"
+        try write(oldSkill, installer.skillResource)
         expect(!installer.shouldOfferOnboarding && installer.detected(.agents), "shared skills are opt-in on a clean Mac")
         try fm.createDirectory(at: app.appendingPathComponent("Cursor.app"), withIntermediateDirectories: true)
         try write("", bin.appendingPathComponent("codex"))
@@ -38,7 +39,7 @@ func agentInstallerTests() {
                 try write(original, config)
             }
             try installer.apply(.install, to: p)
-            expect(installer.status(p).complete, "\(p) installed both supported components")
+            expect(installer.status(p).complete(), "\(p) installed both supported components")
             if let config {
                 let first = try Data(contentsOf: config)
                 expect((try? Data(contentsOf: config.appendingPathExtension("bak"))) == Data(original.utf8), "\(p) backed up original")
@@ -50,15 +51,14 @@ func agentInstallerTests() {
         try installer.apply(.remove, to: .cursor, skill: true, mcp: false)
         try installer.apply(.remove, to: .gemini, skill: false, mcp: true)
         try installer.apply(.remove, to: .agents)
-        installer.version = "1.10"
         installer.executable = home.appendingPathComponent("Moved/App/enclosure-bar")
-        try write(template.replacingOccurrences(of: "@APP_VERSION@", with: installer.version), installer.skillResource)
+        try write(bundled, installer.skillResource)
         expect(installer.status(.codex).needsUpdate, "older installed skill or stale executable is marked")
         installer.refreshInstalled()
-        expect(installer.status(.claude).skillVersion == "1.10", "launch upgrades the skill")
+        expect((try? String(contentsOf: installer.skillFile(.claude), encoding: .utf8)) == bundled, "launch upgrades the skill")
         expect(installer.status(.codex).mcpCommand == installer.executable.path, "launch repairs moved executable")
         expect(installer.status(.cursor).skillVersion == nil && installer.status(.cursor).mcpCommand == installer.executable.path, "MCP-only stays MCP-only")
-        expect(installer.status(.gemini).mcpCommand == nil && installer.status(.gemini).skillVersion == "1.10", "skill-only stays skill-only")
+        expect(installer.status(.gemini).mcpCommand == nil && (try? String(contentsOf: installer.skillFile(.gemini), encoding: .utf8)) == bundled, "skill-only stays skill-only")
         expect(!installer.status(.agents).hasInstall, "refresh skips uninstalled skills")
         for p in AgentProvider.allCases {
             try installer.apply(.remove, to: p)
@@ -74,12 +74,26 @@ func agentInstallerTests() {
                 expect(actual == original, "\(p) preserves all unrelated JSON")
             }
         }
+        let claudeConfig = home.appendingPathComponent(".claude.json")
+        try write("{broken", claudeConfig)
+        let installed = try AgentSetupCLI.run(["install", "--providers", "claude", "--no-mcp"], installer: installer)
+        let skillOnly = installer.status(.claude, includeMCP: false)
+        expect(installed && skillOnly.complete(includeMCP: false) && skillOnly.label == "Skill installed",
+               "CLI and checkbox allow a skill-only install with an invalid MCP configuration")
+        expect((try? String(contentsOf: claudeConfig, encoding: .utf8)) == "{broken", "skill-only install preserves config")
+        expect(installer.status(.claude).issue != nil, "MCP configuration problem is visible when MCP is selected")
+        try write(json, claudeConfig)
+        expect(!installer.status(.claude).complete(), "checking MCP offers install for a skill-only provider")
+        try installer.apply(.install, to: .claude)
+        let both = installer.status(.claude, includeMCP: false)
+        expect(both.complete(includeMCP: false) && both.label == "Skill + MCP installed", "unchecking MCP retains installed status")
+        try installer.apply(.remove, to: .claude)
         try installer.apply(.install, to: .agents)
         let sharedSkillDir = installer.skillFile(.agents).deletingLastPathComponent()
         let linkedSkillDir = installer.skillFile(.claude).deletingLastPathComponent()
         try fm.createSymbolicLink(at: linkedSkillDir, withDestinationURL: sharedSkillDir)
         try installer.apply(.remove, to: .claude)
-        expect(installer.status(.agents).complete && !installer.status(.claude).hasInstall,
+        expect(installer.status(.agents).complete() && !installer.status(.claude).hasInstall,
                "removing a provider's linked skill leaves the shared copy installed")
         try write("", installer.executable)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: installer.executable.path)

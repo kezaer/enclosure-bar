@@ -73,7 +73,11 @@ func agentTests() async {
         } catch { expect(control.session?.id == snapshot?.id, "concurrent begin preserves the first session") }
         await control.disconnected(owner)
         expect(control.session != nil, "default sessions survive EOF")
-        let ended = try await control.end()
+        do {
+            _ = try await control.call("end_test_session", ["session_id": UUID().uuidString], owner: owner)
+            expect(false, "cleanup for a different session must fail")
+        } catch { expect(control.session?.id == snapshot?.id, "stale cleanup preserves the active session") }
+        let ended = try await control.call("end_test_session", ["session_id": result["session_id"]!], owner: owner)
         expect((ended["unrestored"] as? [String])?.isEmpty == true && runtime.excluded == [a.id], "restore exact original exclusions")
         expect(!enclosure.agentSessionActive && !FileManager.default.fileExists(atPath: journal.url.path), "end unfreezes and clears recovery journal")
         _ = try await control.end()

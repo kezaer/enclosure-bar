@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Connect your agents** in Settings and onboarding now offers a skill-only install and a generic MCP configuration for other clients.
+- Installed skills update on launch with CLI setup, permission checks and a test workflow. Scripts and MCP clients can pass a session ID when ending a test so cleanup only restores their own session.
+
 ## 1.3.0
 
 - Moving icons works again on macOS 27.2.1. Every move in Settings, and every reorder Enclosure Bar makes itself, failed there with "macOS couldn’t place … there" after about 3.5 seconds. A move now usually finishes in about half a second.
