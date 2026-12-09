@@ -16,6 +16,12 @@ final class PillModel {
     var scrolls = false
     /// The entry being opened, drawn with a spinner.
     var opening: String?
+    /// Each entry's frame in the hosting view, top-left origin, for right-clicks.
+    @ObservationIgnored var frames = [String: CGRect]()
+
+    func entry(at point: CGPoint) -> PillEntry? {
+        entries.first { frames[$0.id]?.contains(point) == true }
+    }
 }
 
 @MainActor
@@ -30,13 +36,13 @@ final class PillPanel {
     var isVisible: Bool { panel.isVisible }
     var wantsPreviews: Bool { panel.isVisible && model.opening == nil }
 
-    /// Shown on a right-click anywhere in the pill.
+    /// Shown on a right-click in the pill outside its app icons.
     var menu: NSMenu? {
         get { panel.contextMenu }
         set { panel.contextMenu = newValue }
     }
 
-    init(open: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void) {
+    init(open: @escaping (PillEntry) -> Void, openMenu: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void) {
         panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .popUpMenu
         panel.isOpaque = false
@@ -49,6 +55,14 @@ final class PillPanel {
         host = FirstClickHostingView(rootView: PillView(model: model, open: open, openSettings: openSettings))
         panel.contentView = host
         panel.onCancel = { [weak self] in self?.hide() }
+        // A right-click on an app's icon opens that app's own context menu.
+        panel.onSecondaryClick = { [model, host] event in
+            var point = host.convert(event.locationInWindow, from: nil)
+            if !host.isFlipped { point.y = host.bounds.height - point.y }
+            guard let entry = model.entry(at: point) else { return false }
+            if model.opening == nil { openMenu(entry) }
+            return true
+        }
     }
 
     func update(groups: [Group]) {
@@ -121,14 +135,18 @@ final class PillPanel {
     private final class Panel: NSPanel {
         var onCancel: () -> Void = {}
         var contextMenu: NSMenu?
+        /// Handles a right-click on an app icon; false leaves it to `contextMenu`.
+        var onSecondaryClick: (NSEvent) -> Bool = { _ in false }
         override var canBecomeKey: Bool { true }
 
         // NSHostingView ignores its menu property, and the buttons take
-        // right-clicks themselves, so the menu opens here for the whole pill.
+        // right-clicks themselves, so right-clicks are routed here.
         override func sendEvent(_ event: NSEvent) {
             let rightClick = event.type == .rightMouseDown
                 || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
-            guard rightClick, let contextMenu, let view = contentView else { return super.sendEvent(event) }
+            guard rightClick else { return super.sendEvent(event) }
+            if onSecondaryClick(event) { return }
+            guard let contextMenu, let view = contentView else { return }
             NSMenu.popUpContextMenu(contextMenu, with: event, for: view)
         }
         override func cancelOperation(_ sender: Any?) { onCancel() }
@@ -170,6 +188,7 @@ struct PillView: View {
                         .overlay { if model.opening == entry.id { ProgressView().controlSize(.small) } }
                 }
                 .disabled(model.opening != nil)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.frames[entry.id] = $0 }
             }
             Divider()
                 .frame(height: 16)

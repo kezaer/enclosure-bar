@@ -290,8 +290,9 @@ enum Inventory {
 enum Mouse {
     /// `number` tags a press, its drags and its release as one gesture, as
     /// hardware events are; MenuBarAgent's drags need it.
-    static func post(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags? = nil, number: Int64? = nil) {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else { return }
+    static func post(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags? = nil, number: Int64? = nil,
+                     button: CGMouseButton = .left) {
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { return }
         if let flags {
             event.flags = flags
             if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
@@ -300,4 +301,19 @@ enum Mouse {
         event.post(tap: .cghidEventTap)
     }
 
+    /// A right-click at `point`, as a person would make one, then the pointer
+    /// goes back where it was. Status items open their context menu on the
+    /// press, so the menu stays open after the pointer moves away.
+    static func rightClick(at point: CGPoint) {
+        let pointer = CGEvent(source: nil)
+        let number = Int64(CGEventSource.counterForEventType(.combinedSessionState, eventType: .rightMouseDown)) + 1
+        post(.mouseMoved, at: point, flags: [])
+        Thread.sleep(forTimeInterval: 0.015)
+        post(.rightMouseDown, at: point, flags: [], number: number, button: .right)
+        Thread.sleep(forTimeInterval: 0.04)
+        post(.rightMouseUp, at: point, flags: [], number: number, button: .right)
+        guard let pointer else { return }
+        CGWarpMouseCursorPosition(pointer.location)
+        CGAssociateMouseAndMouseCursorPosition(1)
+    }
 }

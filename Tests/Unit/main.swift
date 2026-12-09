@@ -301,8 +301,30 @@ func pillLayoutTests() {
     let wideDisplay = NSRect(x: -10000, y: -10000, width: 1440, height: 900)
     let narrowDisplay = NSRect(x: -10000, y: -10000, width: 800, height: 600)
     let widthCap = narrowDisplay.width - 2 * UILayout.Pill.screenInset
-    let pill = PillPanel(open: { _ in }, openSettings: {})
+    var menuOpened = [String]()
+    let pill = PillPanel(open: { _ in }, openMenu: { menuOpened.append($0.groupID) }, openSettings: {})
     pill.update(groups: groups)
+
+    // A right-click on an app icon opens that app's menu; one on the
+    // Settings button falls through to Enclosure Bar's own menu.
+    let panel = pill.layout(in: wideDisplay)
+    panel.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+    panel.orderFront(nil)
+    for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    func rightClick(atX x: CGFloat) {
+        let y = panel.contentLayoutRect.height - UILayout.Pill.shadowRoom - 14
+        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: NSPoint(x: x, y: y), modifierFlags: [],
+                                             timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                             eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        panel.sendEvent(event)
+    }
+    rightClick(atX: UILayout.Pill.shadowRoom + 24)
+    expect(menuOpened == ["pill-item-0"], "Right-clicking the first icon opened \(menuOpened)")
+    menuOpened.removeAll()
+    pill.menu = nil
+    rightClick(atX: panel.contentLayoutRect.width - UILayout.Pill.shadowRoom - 18)
+    expect(menuOpened.isEmpty, "Right-clicking the Settings button opened \(menuOpened)")
+    panel.orderOut(nil)
 
     // On macOS 27.2 the natural width is 991pt and the capped width is 760pt.
     // Both have 21pt below the bitmap content. Allow 19pt above the natural

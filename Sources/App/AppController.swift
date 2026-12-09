@@ -15,6 +15,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let iconItem = NSMenuItem(title: "Hide Menu Bar Icon", action: #selector(toggleStatusIcon), keyEquivalent: "")
     private lazy var pill = PillPanel(
         open: { [weak self] entry in self?.open(entry) },
+        openMenu: { [weak self] entry in self?.open(entry, secondary: true) },
         openSettings: { [weak self] in self?.openSettings() })
     private var pillPreviews: Task<Void, Never>?
     private var settings: SettingsWindow?
@@ -363,7 +364,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// The pill stays up with a spinner on the item until it opens or fails,
     /// since showing a hidden item can take a moment.
-    private func open(_ entry: PillEntry) {
+    private func open(_ entry: PillEntry, secondary: Bool = false) {
         let start = ProcessInfo.processInfo.systemUptime
         pillPreviews?.cancel()
         pill.showOpening(entry.id)
@@ -372,7 +373,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 pill.hide()
                 Diagnostics.duration("Open " + entry.groupID + " finished", since: start)
             }
-            try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex, clickedAt: start, beforePress: { pill.hide() })
+            try await enclosure.open(groupID: entry.groupID, glyphIndex: entry.glyphIndex, secondary: secondary,
+                                     clickedAt: start, beforePress: { pill.hide() })
         }
     }
 

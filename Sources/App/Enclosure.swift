@@ -529,7 +529,10 @@ final class Enclosure {
     }
 
     /// `beforePress` runs once the item is on screen, just before its menu opens.
-    func open(groupID: String, glyphIndex: Int, clickedAt: TimeInterval = ProcessInfo.processInfo.systemUptime, beforePress: () -> Void = {}) async throws {
+    /// `secondary` right-clicks the item, for apps whose context menu differs
+    /// from what a click opens.
+    func open(groupID: String, glyphIndex: Int, secondary: Bool = false,
+              clickedAt: TimeInterval = ProcessInfo.processInfo.systemUptime, beforePress: () -> Void = {}) async throws {
         guard let group = store.state.group(groupID), group.glyphs.indices.contains(glyphIndex) else { return }
         let glyph = group.glyphs[glyphIndex]
         let native = group.hiding == .allowList ? await Task.detached(priority: .userInitiated) {
@@ -581,7 +584,15 @@ final class Enclosure {
                 previewAfterClose = (group.id, glyphIndex, item, rect)
             }
             beforePress()
-            try await press(item, of: group, clickedAt: clickedAt)
+            if secondary, let rect = placement.rect {
+                try await rightClick(item, at: rect, of: group)
+            } else if secondary {
+                // Out of reach: it stays shown for the user to right-click.
+                let owners = owners(of: item, in: group)
+                waitForClick(on: item, owners: owners, previous: await Self.windows(of: owners))
+            } else {
+                try await press(item, of: group, clickedAt: clickedAt)
+            }
         } catch {
             try await endReveal()
             throw error
@@ -713,11 +724,37 @@ final class Enclosure {
         }
     }
 
-    private func press(_ item: Item, of group: Group, clickedAt: TimeInterval) async throws {
+    /// The processes whose windows show that the item's menu or panel opened.
+    private func owners(of item: Item, in group: Group) -> Set<pid_t> {
         let hosts = group.id.hasPrefix("com.apple.") ? ["com.apple.controlcenter", "com.apple.notificationcenterui", Inventory.agentID] : []
-        let owners = Set([AX.pid(item.element)] + hosts.flatMap {
+        return Set([AX.pid(item.element)] + hosts.flatMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).map(\.processIdentifier)
         })
+    }
+
+    /// There is no accessibility action for a status item's right-click, so
+    /// the pointer clicks it and returns to where it was.
+    private func rightClick(_ item: Item, at rect: CGRect, of group: Group) async throws {
+        let owners = owners(of: item, in: group)
+        let previous = await Self.windows(of: owners)
+        let point = CGPoint(x: rect.midX, y: rect.midY)
+        await Task.detached(priority: .userInitiated) { Mouse.rightClick(at: point) }.value
+        var opened = await Self.windows(of: owners).subtracting(previous)
+        for _ in 0..<8 where opened.isEmpty {
+            try await Task.sleep(for: .milliseconds(40))
+            opened = await Self.windows(of: owners).subtracting(previous)
+        }
+        if !opened.isEmpty {
+            Diagnostics.log("Open \(group.id): right-click opened it")
+            watchUntilClosed(owners: owners, previous: previous, opened: opened)
+        } else {
+            Diagnostics.log("Open \(group.id): right-click opened nothing; left shown for a click")
+            waitForClick(on: item, owners: owners, previous: previous)
+        }
+    }
+
+    private func press(_ item: Item, of group: Group, clickedAt: TimeInterval) async throws {
+        let owners = owners(of: item, in: group)
         let previous = await Self.windows(of: owners)
         _ = await startAppearanceTrace(group: group, owners: owners, clickedAt: clickedAt, baseline: previous)
         AXUIElementSetMessagingTimeout(item.element, 0.25)
