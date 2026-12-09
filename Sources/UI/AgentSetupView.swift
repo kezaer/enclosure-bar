@@ -36,6 +36,8 @@ struct AgentSetupView: View {
                     Spacer()
                     Toggle("Allow agents to control Enclosure Bar", isOn: $preferences.allowAgents)
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                        // Agents without MCP tools use the command, so it comes with the switch.
+                        .onChange(of: preferences.allowAgents) { if preferences.allowAgents { installCommand() } }
                 }
             }
             if onboarding || preferences.allowAgents {
@@ -62,6 +64,8 @@ struct AgentSetupView: View {
             busy = true
             await reload()
             if !Task.isCancelled { busy = false }
+            // Agents connected before the command came with them get it now.
+            if !onboarding, preferences.allowAgents, rows.contains(where: \.hasInstall) { installCommand() }
         }
     }
 
@@ -79,7 +83,7 @@ struct AgentSetupView: View {
             if rows.isEmpty {
                 ProgressView("Checking providers…").frame(maxWidth: .infinity, minHeight: 160)
             } else {
-                let cards = rows.map { AnyView(card($0)) } + [AnyView(commandCard), AnyView(otherAppsCard)]
+                let cards = rows.map { AnyView(card($0)) } + [AnyView(otherAppsCard)]
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
                     ForEach(Array(stride(from: 0, to: cards.count, by: 2)), id: \.self) { i in
                         GridRow {
@@ -90,18 +94,6 @@ struct AgentSetupView: View {
                 }
             }
         }
-    }
-
-    /// Puts `enclosure-bar` on the PATH, for agents that use the command line.
-    private var commandCard: some View {
-        CardFrame(title: "enclosure-bar command", icon: Image(systemName: "terminal")) {
-            Text(command.map { "On your PATH in " + $0.deletingLastPathComponent().path.replacingOccurrences(of: installer.home.path, with: "~") }
-                 ?? "Lets agents run Enclosure Bar from a shell")
-                .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 2)
-            if command == nil { Button("Install") { perform { try installer.installCommand() } } }
-        }
-        .help("Links enclosure-bar into a folder on your PATH, so agents can run enclosure-bar ctl")
     }
 
     /// For agent apps without a card: what to tell them, ready to paste.
@@ -154,9 +146,18 @@ struct AgentSetupView: View {
         command = link
     }
 
+    private func installCommand() {
+        guard command == nil else { return }
+        perform { [installer] in try installer.installCommand() }
+    }
+
     private func change(_ action: AgentInstallAction, _ providers: Set<AgentProvider>, finish: Bool = false) {
         perform(finish: finish) { [installer] in
             var errors: [String] = []
+            // Agents without MCP tools use the command, so installing adds it too.
+            if action == .install {
+                do { try installer.installCommand() } catch { errors.append("enclosure-bar command: \(error.localizedDescription)") }
+            }
             for p in AgentProvider.allCases where providers.contains(p) {
                 do { try installer.apply(action, to: p, mcp: true) }
                 catch { errors.append("\(p.name): \(error.localizedDescription)") }
