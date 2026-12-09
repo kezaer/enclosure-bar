@@ -209,12 +209,15 @@ private struct RecordingCard: View {
                     Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
+            // Small buttons set their labels at 11 pt, the size of the detail
+            // line, so they stay below the title in weight.
             HStack {
                 Button("Hide This Icon", action: turnOff)
                     .help("Recording continues. Enclosure Bar stops showing this icon; turn it on again in Settings.")
                 Spacer()
                 if let showTitle { Button(showTitle, action: show).keyboardShortcut(.defaultAction) }
             }
+            .controlSize(.small)
         }
         .padding(14)
         .frame(width: 270)
