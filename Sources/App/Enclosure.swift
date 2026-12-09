@@ -345,7 +345,11 @@ final class Enclosure {
         if let kilobat {
             for row in Kilobat.rows(kilobat) { all[row.id] = row }
         }
-        for saved in store.state.groups { all[saved.id] = saved }
+        // Closed apps stay hidden but aren't listed, as in the pill.
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        for saved in store.state.groups {
+            if Self.isAvailable(saved, running: running) { all[saved.id] = saved } else { all[saved.id] = nil }
+        }
         // A hidden status item keeps its Accessibility element; don't list it.
         if !Preferences.shared.showsStatusIcon, let own = Bundle.main.bundleIdentifier { all[own] = nil }
         let selected = Set(store.state.groups.map(\.id))
@@ -457,8 +461,10 @@ final class Enclosure {
     func apply(_ choice: SettingsChoice, to contents: SettingsContents) async throws -> [String] {
         let start = ProcessInfo.processInfo.systemUptime
         defer { Diagnostics.duration("Settings edit finished", since: start) }
-        let wanted = Set(choice.hiddenGroups)
         let selected = Set(store.state.groups.map(\.id))
+        // Hidden apps that were closed had no tile to move, so they stay hidden.
+        let listed = Set(contents.items.map(\.groupID))
+        let wanted = Set(choice.hiddenGroups).union(selected.subtracting(listed))
         if wanted != selected {
             let index = try await freshIndex(for: wanted.symmetricDifference(selected), in: contents)
             for group in store.state.groups where !wanted.contains(group.id) {

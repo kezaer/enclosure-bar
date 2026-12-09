@@ -40,8 +40,14 @@ struct SettingsRowCache: Codable {
         return rep.representation(using: .png, properties: [:])
     }
 
-    @MainActor func contents() -> SettingsContents {
-        let items = tiles.map { tile in
+    /// Hidden apps that have since closed aren't listed, as in the live rows.
+    @MainActor func contents(running: Set<String> = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))) -> SettingsContents {
+        let hidden = Set(hiddenGroups)
+        let listed = tiles.filter { tile in
+            !hidden.contains(tile.group) || tile.group.hasPrefix("com.apple.")
+                || running.contains(String(tile.group.prefix { $0 != "/" }))
+        }
+        let items = listed.map { tile in
             let icon = tile.image.flatMap(NSImage.init(data:)) ?? NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: tile.name)!
             icon.isTemplate = tile.template
             return SettingsItem(id: tile.id, groupID: tile.group, name: tile.name, icon: icon, lockReason: tile.lockReason)

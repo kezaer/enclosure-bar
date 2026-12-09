@@ -100,8 +100,9 @@ func cachedRowTests() {
           let cache = try? PropertyListDecoder().decode(SettingsRowCache.self, from: bytes) else {
         return expect(false, "settings row cache round trip")
     }
-    let display = cache.contents()
+    let display = cache.contents(running: ["b"])
     expect(display.items.map(\.id) == saved.items.map(\.id) && display.hiddenGroups == ["b"], "cached rows retain order")
+    expect(cache.contents(running: []).items.map(\.id) == ["a"], "cached rows drop hidden apps that closed")
     expect(cache.tiles[0].image != nil && display.items[0].icon.isTemplate == a.icon.isTemplate, "cached thumbnail and tint")
 
     let m = SettingsModel()
