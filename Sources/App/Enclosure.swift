@@ -708,13 +708,13 @@ final class Enclosure {
     }
 
     /// There is no accessibility action for a status item's right-click, so
-    /// the pointer clicks it and returns to where it was.
+    /// the pointer clicks it and stays there, as a person's would.
     private func rightClick(_ item: Item, at rect: CGRect, of group: Group) async throws {
         let owners = owners(of: item, in: group)
         let previous = await Self.windows(of: owners)
         var outcome = await click(at: rect, button: .right, owners: owners, previous: previous)
         // A just-shown item can still be laying out, which closes the menu it
-        // opened (Kilobat fills in its text): the next right-click holds.
+        // opened: the next right-click holds.
         for _ in 0..<2 where outcome.flashed {
             try await Task.sleep(for: .milliseconds(250))
             let now = AX.frame(item.element)

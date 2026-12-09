@@ -301,9 +301,10 @@ enum Mouse {
         event.post(tap: .cghidEventTap)
     }
 
-    /// A click at `point`, as a person would make one, then the pointer goes
-    /// back where it was. Status items open their menus on the press, so a
-    /// menu stays open after the pointer moves away.
+    /// A click at `point`, as a person would make one. After a left click the
+    /// pointer goes back where it was: status items open their menus on the
+    /// press. A context menu can close when the pointer jumps away (Kilobat's
+    /// does), so after a right click it stays, as it would for a person.
     static func click(at point: CGPoint, button: CGMouseButton) {
         let pointer = CGEvent(source: nil)
         let (down, up): (CGEventType, CGEventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
@@ -313,7 +314,7 @@ enum Mouse {
         post(down, at: point, flags: [], number: number, button: button)
         Thread.sleep(forTimeInterval: 0.04)
         post(up, at: point, flags: [], number: number, button: button)
-        guard let pointer else { return }
+        guard button != .right, let pointer else { return }
         CGWarpMouseCursorPosition(pointer.location)
         CGAssociateMouseAndMouseCursorPosition(1)
     }
