@@ -86,7 +86,7 @@ final class RecordingIndicator {
     private func showCard() {
         guard let capture, let button = item?.button, let window = button.window else { return }
         let view = RecordingCard(camera: capture.microphone.isEmpty, summary: Self.summary(for: capture), detail: Self.detail(for: capture, since: since),
-                                 showTitle: capture.apps.first.map { "Show " + $0.name },
+                                 showTitle: capture.apps.first.flatMap { $0.url == nil ? nil : "Show " + $0.name },
                                  show: { [weak self] in self?.showApp() },
                                  turnOff: { [weak self] in self?.closeCard(); self?.onTurnOff() })
         let panel = card ?? Self.makePanel()
@@ -105,6 +105,7 @@ final class RecordingIndicator {
         let x = min(max(anchor.midX - panel.frame.width / 2, screen.minX + 8), screen.maxX - panel.frame.width - 8)
         panel.setFrameTopLeftPoint(NSPoint(x: x, y: anchor.minY - 6))
         panel.orderFrontRegardless()
+        panel.invalidateShadow()
         if card == nil {
             card = panel
             button.highlight(true)
@@ -133,11 +134,7 @@ final class RecordingIndicator {
     private func showApp() {
         closeCard()
         guard let app = capture?.apps.first else { return }
-        if let url = app.url {
-            NSWorkspace.shared.openApplication(at: url, configuration: .init())
-        } else {
-            NSRunningApplication.runningApplications(withBundleIdentifier: app.name).first?.activate()
-        }
+        if let url = app.url { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
     }
 
     private static func makePanel() -> NSPanel {
@@ -146,9 +143,14 @@ final class RecordingIndicator {
         let effect = NSVisualEffectView()
         effect.material = .menu
         effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 12
-        effect.layer?.masksToBounds = true
+        // A mask image rounds the material and the window's shadow alike.
+        effect.maskImage = NSImage(size: NSSize(width: 25, height: 25), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 12, yRadius: 12).fill()
+            return true
+        }
+        effect.maskImage?.capInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        effect.maskImage?.resizingMode = .stretch
         panel.contentView = effect
         panel.isOpaque = false
         panel.backgroundColor = .clear
