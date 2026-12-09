@@ -102,14 +102,14 @@ func agentInstallerTests() {
         expect(installer.installedCommand?.lastPathComponent == "enclosure-bar", "user-local CLI symlink")
 
         // Gemini CLI installs move to where Antigravity CLI reads them.
-        let oldSkill = home.appendingPathComponent(".gemini/skills/enclosure-bar/SKILL.md")
+        let geminiSkill = home.appendingPathComponent(".gemini/skills/enclosure-bar/SKILL.md")
         let oldSettings = home.appendingPathComponent(".gemini/settings.json")
-        try write(bundled, oldSkill)
+        try write(bundled, geminiSkill)
         try write(#"{"theme":"dark","mcpServers":{"other":{"command":"abc"},"enclosure-bar":{"command":"/Old/enclosure-bar","args":["mcp"]}}}"#, oldSettings)
         installer.refreshInstalled()
         let moved = installer.status(.antigravity)
         expect(moved.skillVersion != nil && moved.mcpCommand == installer.executable.path, "Gemini CLI install moves to Antigravity CLI")
-        expect(!fm.fileExists(atPath: oldSkill.path), "the old skill is removed")
+        expect(!fm.fileExists(atPath: geminiSkill.path), "the old skill is removed")
         let settings = try JSONSerialization.jsonObject(with: Data(contentsOf: oldSettings)) as? NSDictionary
         expect(settings == ["theme": "dark", "mcpServers": ["other": ["command": "abc"]]], "the old settings keep everything else")
         expect(AgentProvider(argument: "gemini") == .antigravity, "the gemini provider name still works")
