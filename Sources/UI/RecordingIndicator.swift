@@ -15,7 +15,7 @@ final class RecordingIndicator {
     private var since = Date()
     private var card: NSPanel?
     private var outsideClicks: [Any] = []
-    /// Called by the card's Turn Off button.
+    /// Called by the card's Hide This Icon button.
     var onTurnOff: () -> Void = {}
 
     nonisolated static let label = "Recording"
@@ -210,8 +210,8 @@ private struct RecordingCard: View {
                 }
             }
             HStack {
-                Button("Turn Off", action: turnOff)
-                    .help("Stop showing who is recording. It can be turned on again in Settings.")
+                Button("Hide This Icon", action: turnOff)
+                    .help("Recording continues. Enclosure Bar stops showing this icon; turn it on again in Settings.")
                 Spacer()
                 if let showTitle { Button(showTitle, action: show).keyboardShortcut(.defaultAction) }
             }

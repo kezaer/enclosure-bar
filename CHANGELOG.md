@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The recording card's Turn Off button is now **Hide This Icon**, so it no longer reads as stopping the recording.
+
 ## 1.3.3
 
 - While an app records and Enclosure Bar is hiding apps, an orange microphone (or camera) appears beside Control Center, standing in for macOS's own recording indicator, which hiding apps also hides. It shows up within a second of recording starting. Click it for a card naming the app that records, for how long, with buttons to bring that app forward or turn the indicator off. Your hidden apps stay hidden.
