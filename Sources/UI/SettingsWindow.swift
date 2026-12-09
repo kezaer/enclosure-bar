@@ -7,6 +7,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var preparedArea: CGRect?
     private var previewTask: Task<Void, Never>?
+    /// Where the window's center and top edge belong, and its size then.
+    private var anchor: (midX: CGFloat, top: CGFloat, size: NSSize)?
+    private var placedOrigin: NSPoint?
 
     private var appChangesTask: Task<Void, Never>?
     private var waitingForApps = Set<String>()
@@ -230,6 +233,34 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     func finish() { model.finish() }
+
+    /// Switching sections resizes the window to fit, which AppKit anchors at
+    /// the top-left corner. Keep the horizontal center and the top edge
+    /// instead, so a centered window stays centered and the tabs stay put.
+    /// The anchor only follows the user's own moves: deriving it from each
+    /// pixel-aligned frame would walk the window sideways.
+    func windowDidMove(_ notification: Notification) {
+        guard let frame = window?.frame else { return }
+        // A resize in progress, or the origin set below.
+        if frame.size != anchor?.size { return }
+        if let placed = placedOrigin, abs(placed.x - frame.minX) <= 1, abs(placed.y - frame.minY) <= 1 { return }
+        anchor = (frame.midX, frame.maxY, frame.size)
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let window else { return }
+        var frame = window.frame
+        guard let old = anchor else { anchor = (frame.midX, frame.maxY, frame.size); return }
+        anchor?.size = frame.size
+        guard old.size != frame.size else { return }
+        frame.origin = NSPoint(x: old.midX - frame.width / 2, y: old.top - frame.height)
+        if let area = (window.screen ?? NSScreen.main)?.visibleFrame {
+            frame.origin.x = min(max(frame.origin.x, area.minX), max(area.minX, area.maxX - frame.width))
+            frame.origin.y = min(max(frame.origin.y, area.minY), max(area.minY, area.maxY - frame.height))
+        }
+        placedOrigin = frame.origin
+        window.setFrameOrigin(frame.origin)
+    }
 
     func windowDidBecomeKey(_ notification: Notification) {
         Task { if !model.isClosing { model.refreshPermissions() } }
