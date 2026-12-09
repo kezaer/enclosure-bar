@@ -4,22 +4,30 @@ import CoreMediaIO
 
 /// While the allow-list is active, macOS hides the menu bar indicator that names
 /// the app recording, even when that app is allowed; the orange dot by the clock
-/// stays. Show who is recording lifts the rule while capture runs.
+/// stays. Show who is recording puts RecordingIndicator in its place.
 @MainActor
 final class CaptureMonitor {
+    struct Capture: Equatable {
+        /// Names of the apps reading the microphone.
+        var microphone: [String]
+        var camera: Bool
+    }
+
     private var timer: Timer?
-    private(set) var isCapturing = false
+    /// nil while nothing records.
+    private(set) var capture: Capture?
+    var isCapturing: Bool { capture != nil }
     /// Polls in a row that disagreed with `isCapturing`. Some apps open and close
-    /// the microphone every few seconds; hiding follows only a change that lasts.
+    /// the microphone every few seconds; the indicator follows only a change that lasts.
     private var disagreements = 0
-    var onChange: (Bool) -> Void = { _ in }
+    var onChange: (Capture?) -> Void = { _ in }
 
     func setRunning(_ running: Bool) {
         guard running != (timer != nil) else { return }
         timer?.invalidate()
         timer = nil
         disagreements = 0
-        guard running else { isCapturing = false; return }
+        guard running else { capture = nil; return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
@@ -27,13 +35,39 @@ final class CaptureMonitor {
     }
 
     private func poll() {
-        let capturing = !Self.appsRecordingAudio().filter { !Self.ignored.contains($0) }.isEmpty || Self.cameraInUse()
-        guard capturing != isCapturing else { disagreements = 0; return }
+        let microphone = Self.appsRecordingAudio().filter { !Self.ignored.contains($0) }
+        let now = Capture(microphone: Self.names(microphone), camera: Self.cameraInUse())
+        let capturing = !now.microphone.isEmpty || now.camera
+        guard capturing != isCapturing else {
+            disagreements = 0
+            // Another app joining or leaving updates the names at once.
+            if capturing, now != capture { capture = now; onChange(now) }
+            return
+        }
         disagreements += 1
         guard disagreements >= 3 else { return }
         disagreements = 0
-        isCapturing = capturing
-        onChange(capturing)
+        capture = capturing ? now : nil
+        onChange(capture)
+    }
+
+    nonisolated static func processName(_ pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 256)
+        guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
+    /// App names, or the bundle ID when the app can't be found.
+    nonisolated static func names(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids.compactMap { id in
+            let pid = id.hasPrefix("pid ") ? pid_t(id.dropFirst(4)) : nil
+            let name = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.localizedName ?? processName($0) }
+                ?? NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName
+                ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path) }
+                ?? id
+            return seen.insert(name).inserted ? name : nil
+        }
     }
 
     /// macOS's own listeners, which read the microphone without the recording
@@ -64,7 +98,15 @@ final class CaptureMonitor {
             var id: Unmanaged<CFString>?
             var idSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             guard AudioObjectGetPropertyData(process, &bundle, 0, nil, &idSize, &id) == noErr,
-                  let name = id?.takeRetainedValue() as String?, !name.isEmpty else { return "pid \(process)" }
+                  let name = id?.takeRetainedValue() as String?, !name.isEmpty else {
+                var pidAddress = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyPID,
+                                                            mScope: kAudioObjectPropertyScopeGlobal,
+                                                            mElement: kAudioObjectPropertyElementMain)
+                var pid: pid_t = 0
+                var pidSize = UInt32(MemoryLayout<pid_t>.size)
+                guard AudioObjectGetPropertyData(process, &pidAddress, 0, nil, &pidSize, &pid) == noErr else { return "pid ?" }
+                return "pid \(pid)"
+            }
             return name
         }
     }

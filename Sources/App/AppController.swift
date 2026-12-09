@@ -28,8 +28,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var hotKey: HotKey?
     private var barClicks: MenuBarClickMonitor?
     private let capture = CaptureMonitor()
-    private var ruleSuspendedForCapture = false
-    private var revealsDuringCapture = Preferences.shared.revealsDuringCapture
+    private let recordingIndicator = RecordingIndicator()
 
     private var runtimeRuleStale = false
     private var fingerprintTask: Task<Void, Never>?
@@ -72,7 +71,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.updateCaptureMonitor()
             Task { self?.prepareSettings() }
         }
-        capture.onChange = { [weak self] capturing in self?.updateRuleForCapture(capturing: capturing) }
+        capture.onChange = { [weak self] in self?.updateRecordingIndicator($0) }
 
         hotKey = HotKey.optionSpace { [weak self] in self?.togglePill() }
         if hotKey == nil { statusItem.button?.toolTip = "Enclosure Bar — ⌥Space is in use by another app" }
@@ -212,8 +211,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             pillPreviews?.cancel()
             settings?.finish()
             capture.setRunning(false)
+            recordingIndicator.hide()
+        } else {
+            updateCaptureMonitor()
         }
-        if session == nil { ruleSuspendedForCapture = enclosure.runtime.isSuspended }
         statusItem.length = session == nil ? preferences.iconStyle.itemLength : 22
         statusItem.isVisible = session != nil || preferences.showsStatusIcon
         statusItem.button?.image = session == nil ? preferences.iconStyle.image : NSImage(systemSymbolName: "testtube.2", accessibilityDescription: "Test mode")
@@ -248,27 +249,63 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Only needed while the allow-list hides macOS's own indicator.
     private func updateCaptureMonitor() {
         guard !enclosure.agentSessionActive else { return }
-        capture.setRunning(preferences.revealsDuringCapture && enclosure.hasRuntimeRule)
-        updateRuleForCapture(capturing: capture.isCapturing)
+        capture.setRunning(preferences.showsRecordingIndicator && enclosure.hasRuntimeRule)
+        updateRecordingIndicator(capture.capture)
     }
 
-    private func updateRuleForCapture(capturing: Bool) {
-        guard !enclosure.agentSessionActive else { return }
-        let suspend = capturing && preferences.revealsDuringCapture
-        guard suspend != ruleSuspendedForCapture else { return }
-        ruleSuspendedForCapture = suspend
-        Diagnostics.log(suspend ? "Recording started: showing hidden apps" : "Recording stopped: hiding apps again")
-        enclosure.perform { [enclosure] in try await enclosure.setCaptureActive(suspend) }
+    private func updateRecordingIndicator(_ capture: CaptureMonitor.Capture?) {
+        // For checking the indicator's placement without recording.
+        let capture = capture ?? (UserDefaults.standard.bool(forKey: "PreviewRecordingIndicator")
+            ? CaptureMonitor.Capture(microphone: ["Preview"], camera: false) : nil)
+        if let capture, !enclosure.agentSessionActive, preferences.showsRecordingIndicator, enclosure.hasRuntimeRule {
+            if !recordingIndicator.isShown {
+                Diagnostics.log("Recording started: showing the indicator")
+                recordingIndicator.show(capture)
+                placeRecordingIndicator()
+            } else {
+                recordingIndicator.show(capture)
+            }
+        } else if recordingIndicator.isShown {
+            Diagnostics.log("Recording stopped: hiding the indicator")
+            indicatorPlacement?.cancel()
+            recordingIndicator.hide()
+        }
+    }
+
+    private var indicatorPlacement: Task<Void, Never>?
+
+    /// New status items appear at the left end, and macOS 27 ignores a preferred
+    /// position, so the indicator is dragged beside the clock once. macOS keeps
+    /// that place while it is hidden. The drag waits for a pause in the user's
+    /// input, as it briefly takes over the pointer.
+    private func placeRecordingIndicator() {
+        indicatorPlacement?.cancel()
+        indicatorPlacement = Task { [enclosure, recordingIndicator] in
+            let deadline = ProcessInfo.processInfo.systemUptime + 120
+            // Let the new item settle into the bar first.
+            try? await Task.sleep(for: .milliseconds(400))
+            while !Task.isCancelled, recordingIndicator.isShown, ProcessInfo.processInfo.systemUptime < deadline {
+                let idle = [CGEventType.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .keyDown, .flagsChanged, .scrollWheel]
+                    .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
+                if idle >= 1.5, !enclosure.gate.isBusy {
+                    let placed = try? await enclosure.gate.run {
+                        guard recordingIndicator.isShown else { return true }
+                        return try await Task.detached(priority: .userInitiated) {
+                            try MenuBarOrder.placeBesideClock(ownItemLabeled: RecordingIndicator.label)
+                        }.value
+                    }
+                    if placed == true { return }
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     private func applyPreferences() {
         guard !enclosure.agentSessionActive else { return }
-        if preferences.revealsDuringCapture && !revealsDuringCapture && !preferences.isPaused {
-            enclosure.perform { [enclosure] in try await enclosure.moveHiddenToStart() }
-        }
-        revealsDuringCapture = preferences.revealsDuringCapture
         updateCaptureMonitor()
         statusItem.button?.image = preferences.iconStyle.image
         statusItem.length = preferences.iconStyle.itemLength

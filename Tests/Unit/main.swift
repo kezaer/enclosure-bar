@@ -288,6 +288,13 @@ func onboardingLayoutTests() {
     }
 }
 
+func recordingIndicatorTests() {
+    let lines = RecordingIndicator.lines(for: .init(microphone: ["Zoom", "Safari"], camera: true))
+    expect(lines == ["Zoom is using the microphone", "Safari is using the microphone", "The camera is in use"], "Indicator lines: \(lines)")
+    let own = CaptureMonitor.names(["pid \(getpid())"])
+    expect(own.count == 1 && !own[0].hasPrefix("pid"), "A recorder without a bundle ID is named by its process: \(own)")
+}
+
 func pillAvailabilityTests() {
     func group(_ id: String) -> Group { Group(id: id, name: id, settingsNames: [], glyphs: []) }
     let running: Set<String> = ["com.example.running"]
@@ -414,6 +421,7 @@ await settingsTests()
 cachedRowTests()
 settingsLayoutTests()
 onboardingLayoutTests()
+recordingIndicatorTests()
 pillAvailabilityTests()
 pillLayoutTests()
 savedStateTests()

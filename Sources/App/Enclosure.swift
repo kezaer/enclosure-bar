@@ -186,10 +186,8 @@ final class Enclosure {
         }
     }
 
-    func setCaptureActive(_ active: Bool) async throws { try await runtime.setSuspended(active) }
-
     /// Apps hidden by the allow-list come back in place when the rule lifts
-    /// (Show who is recording, Pause, quitting). Kept left of every shown item,
+    /// (Pause, quitting). Kept left of every shown item,
     /// they leave the right side of the menu bar as arranged. Best effort: an
     /// item behind the notch can't be dragged.
     private func moveToStart(_ groupIDs: Set<String>) async {
@@ -199,31 +197,6 @@ final class Enclosure {
         } catch {
             Diagnostics.log("Couldn’t move \(groupIDs.sorted()) left of the shown items: \(error.localizedDescription)")
         }
-    }
-
-    /// Moves every app the rule hides to the start of the menu bar. Each is
-    /// shown on its own, so the bar has room for it beside the notch.
-    func moveHiddenToStart() async throws {
-        let hidden = runtime.excluded
-        guard !runtime.isSuspended, !isStopping else { return }
-        do {
-            for id in hidden.sorted() where !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty {
-                guard !isStopping else { break }
-                try await runtime.setExcluded(hidden.subtracting([id]))
-                for _ in 0..<15 {
-                    let placed = await Task.detached {
-                        (try? Inventory.read(owners: [id]))?[id]?.items.contains { !AX.frame($0.element).isEmpty } == true
-                    }.value
-                    if placed { break }
-                    try await Task.sleep(for: .milliseconds(100))
-                }
-                await moveToStart([id])
-            }
-        } catch {
-            try? await runtime.setExcluded(hidden)
-            throw error
-        }
-        try await runtime.setExcluded(hidden)
     }
 
     private func switchesIfNeeded(for groups: [Group]) async throws -> SettingIndex {
@@ -236,10 +209,9 @@ final class Enclosure {
     func diagnosticsReport() async -> String {
         let hidden = store.state.groups.map(\.id)
         let runtimeHidden = runtime.excluded.sorted()
-        let liftedForRecording = runtime.isSuspended
         return await gate.run {
             await Task.detached(priority: .userInitiated) {
-                await Diagnostics.report(hidden: hidden, runtimeHidden: runtimeHidden, liftedForRecording: liftedForRecording)
+                await Diagnostics.report(hidden: hidden, runtimeHidden: runtimeHidden)
             }.value
         }
     }
@@ -556,7 +528,6 @@ final class Enclosure {
         let native = group.hiding == .allowList ? await Task.detached(priority: .userInitiated) {
             Inventory.nativeMenu(for: group, glyph: glyph)
         }.value : nil
-        var exchangedRules = false
         if let prior = revealed, native == nil, !expandedOverflow,
            prior.id != group.id, prior.hiding == .allowList, group.hiding == .allowList,
            !NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty {
@@ -568,7 +539,6 @@ final class Enclosure {
             Inventory.invalidate()
             previewAfterClose = nil
             revealed = group
-            exchangedRules = true
         } else {
             try await endReveal()
         }

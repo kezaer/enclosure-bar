@@ -85,8 +85,8 @@ final class Preferences {
         didSet { UserDefaults.standard.set(showsStatusIcon, forKey: Self.showIconKey); onChange() }
     }
 
-    var revealsDuringCapture: Bool {
-        didSet { UserDefaults.standard.set(revealsDuringCapture, forKey: Self.captureKey); onChange() }
+    var showsRecordingIndicator: Bool {
+        didSet { UserDefaults.standard.set(showsRecordingIndicator, forKey: Self.captureKey); onChange() }
     }
 
     var iconStyle: StatusIconStyle {
@@ -106,6 +106,6 @@ final class Preferences {
         allowAgents = defaults.object(forKey: "AllowAgents") as? Bool ?? true
         showsStatusIcon = defaults.object(forKey: Self.showIconKey) as? Bool ?? true
         iconStyle = defaults.string(forKey: Self.iconStyleKey).flatMap(StatusIconStyle.init) ?? .middleDot
-        revealsDuringCapture = defaults.object(forKey: Self.captureKey) as? Bool ?? false
+        showsRecordingIndicator = defaults.object(forKey: Self.captureKey) as? Bool ?? true
     }
 }

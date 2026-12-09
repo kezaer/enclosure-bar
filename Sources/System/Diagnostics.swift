@@ -20,7 +20,7 @@ enum Diagnostics {
         }
     }
 
-    nonisolated static func report(hidden: [String], runtimeHidden: [String], liftedForRecording: Bool) async -> String {
+    nonisolated static func report(hidden: [String], runtimeHidden: [String]) async -> String {
         var lines: [String] = []
         func add(_ line: String = "") { lines.append(line) }
         let info = Bundle.main.infoDictionary ?? [:]
@@ -33,8 +33,9 @@ enum Diagnostics {
         add("Permissions: Accessibility \(yes(Permissions.accessibility)), Screen Recording \(yes(Permissions.screenCapture)), post events \(yes(CGPreflightPostEventAccess()))")
         add("Allow-list hiding: supported \(yes(RuntimeVisibility.isSupported)), hiding \(runtimeHidden.isEmpty ? "nothing" : runtimeHidden.joined(separator: ", "))")
         add("Hidden in Enclosure Bar: \(hidden.isEmpty ? "nothing" : hidden.joined(separator: ", "))")
+        let showsIndicator = await Preferences.shared.showsRecordingIndicator
         let recording = CaptureMonitor.appsRecordingAudio().map { CaptureMonitor.ignored.contains($0) ? "\($0) (ignored)" : $0 }
-        add("Recording: microphone \(recording.isEmpty ? "not in use" : "used by " + recording.joined(separator: ", ")), camera \(CaptureMonitor.cameraInUse() ? "in use" : "not in use"); hiding lifted for recording \(yes(liftedForRecording))")
+        add("Recording: microphone \(recording.isEmpty ? "not in use" : "used by " + recording.joined(separator: ", ")), camera \(CaptureMonitor.cameraInUse() ? "in use" : "not in use"); Show who is recording \(yes(showsIndicator))")
 
         add()
         add("Displays (Quartz coordinates):")

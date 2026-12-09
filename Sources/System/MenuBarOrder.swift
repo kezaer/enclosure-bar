@@ -178,6 +178,27 @@ enum MenuBarOrder {
         return !outcomes.isEmpty
     }
 
+    /// Places one of this app's own items (by accessibility label) directly
+    /// left of Control Center, or the clock, the closest an app item can get to
+    /// the clock. Returns whether it is there.
+    static func placeBesideClock(ownItemLabeled label: String) throws -> Bool {
+        let layout = try slotsPerDisplay().max { $0.count < $1.count } ?? []
+        guard let index = layout.firstIndex(where: { AX.pid($0.item.element) == getpid() && $0.item.label == label }),
+              let anchor = layout.first(where: { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains($0.id) })
+        else { return false }
+        if layout.indices.contains(index + 1), layout[index + 1].id == anchor.id { return true }
+        let source = layout[index]
+        _ = drag(source, beside: anchor, after: false, retry: false)
+        func placed() throws -> Bool {
+            let now = try slotsPerDisplay().max { $0.count < $1.count } ?? []
+            guard let i = now.firstIndex(where: { AX.pid($0.item.element) == getpid() && $0.item.label == label }) else { return false }
+            return now.indices.contains(i + 1) && now[i + 1].id == anchor.id
+        }
+        if try placed() { return true }
+        _ = drag(source, beside: anchor, after: false, retry: true)
+        return try placed()
+    }
+
     /// Drags the items of `groups` (app IDs) left of every other item, keeping
     /// their order. Items already there are not dragged. Apps in `hidden` are
     /// skipped: one hidden a moment ago can keep a stale, clickable-looking slot.
