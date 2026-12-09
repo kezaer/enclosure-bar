@@ -287,6 +287,15 @@ func onboardingLayoutTests() {
     }
 }
 
+func pillAvailabilityTests() {
+    func group(_ id: String) -> Group { Group(id: id, name: id, settingsNames: [], glyphs: []) }
+    let running: Set<String> = ["com.example.running"]
+    expect(Enclosure.isAvailable(group("com.example.running"), running: running), "A running app is missing from the pill")
+    expect(!Enclosure.isAvailable(group("com.example.closed"), running: running), "A closed app is listed in the pill")
+    expect(Enclosure.isAvailable(group("com.apple.menuextra.sound"), running: running), "Sound is missing from the pill")
+    expect(Enclosure.isAvailable(group("com.apple.TextInputMenuAgent"), running: running), "Input Menu is missing from the pill")
+}
+
 @MainActor
 func pillLayoutTests() {
     // Include four wide text glyphs among the twelve menu bar items to exercise
@@ -404,6 +413,7 @@ await settingsTests()
 cachedRowTests()
 settingsLayoutTests()
 onboardingLayoutTests()
+pillAvailabilityTests()
 pillLayoutTests()
 savedStateTests()
 permissionsTests()

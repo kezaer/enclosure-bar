@@ -64,7 +64,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         enclosure.onError = { [weak self] in self?.present($0) }
         enclosure.onGlyphsChanged = { [weak self] in
             guard let self else { return }
-            pill.refresh(groups: enclosure.groups)
+            pill.refresh(groups: enclosure.pillGroups)
             settings?.refreshHiddenIcons(from: enclosure.groups)
         }
         enclosure.gate.onIdle = { [weak self] in
@@ -127,7 +127,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 try await enclosure.applySaved()
                 Diagnostics.duration("Launch to saved visibility applied", since: launchStart)
                 if enclosure.groups.contains(where: { $0.hiding == .systemSwitch }) { MenuSettings.prepare() }
-                pill.prepare(groups: enclosure.groups)
+                pill.prepare(groups: enclosure.pillGroups)
             }
         } else if !enclosure.store.hasOnboarded {
             showOnboarding(agentsOnly: true)
@@ -319,7 +319,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if enclosure.groups.isEmpty || OnboardingWindow.isNeeded || preferences.isPaused { openSettings(); return }
         applySavedChoicesIfPending()
         let start = ProcessInfo.processInfo.systemUptime
-        pill.show(groups: enclosure.groups)
+        pill.show(groups: enclosure.pillGroups)
         Diagnostics.duration("Pill shown", since: start)
         if enclosure.groups.contains(where: { $0.hiding == .systemSwitch }) { MenuSettings.prepare() }
         schedulePillPreviews()
@@ -489,6 +489,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if enclosure.agentSessionActive { agents.appsChanged(); return }
         for id in launched { enclosure.appLaunched(id) }
         settings?.appsChanged(launched: launched, quit: quit)
+        pill.refresh(groups: enclosure.pillGroups)
         if !launched.isEmpty, pill.isVisible {
             schedulePillPreviews()
         }

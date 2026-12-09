@@ -27,6 +27,18 @@ final class Enclosure {
     var onError: (Error) -> Void = { _ in }
 
     var groups: [Group] { store.state.groups }
+
+    /// What the pill lists: macOS's own items, which are always available, and
+    /// hidden apps that are running. A closed app stays hidden but has no menu
+    /// bar item to open, so it reappears in the pill once it launches.
+    var pillGroups: [Group] {
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        return store.state.groups.filter { Self.isAvailable($0, running: running) }
+    }
+
+    nonisolated static func isAvailable(_ group: Group, running: Set<String>) -> Bool {
+        group.isSystemExtra || group.ownerID.hasPrefix("com.apple.") || running.contains(group.ownerID)
+    }
     var revealedGroupID: String? { revealed?.id }
     var hasChangesToRestore: Bool { !store.state.restoreOnQuit.isEmpty }
     var hasRuntimeRule: Bool { !runtime.excluded.isEmpty }
@@ -564,13 +576,13 @@ final class Enclosure {
             if result == .success || result == .cannotComplete { return }
             observer?.cancel()
         }
-        let launched = !exchangedRules && group.hiding == .allowList ? try await launchIfNeeded(group) : false
+        if group.hiding != .systemSwitch { try requireRunning(group) }
         let loading = ProcessInfo.processInfo.systemUptime
         let index = try await switchesIfNeeded(for: [group])
         if group.hiding == .systemSwitch { Diagnostics.log("Open \(group.id): System Settings read in \(Self.elapsed(since: loading))") }
         revealed = group
         do {
-            let item = try await reveal(group, glyph: glyph, in: index, launched: launched)
+            let item = try await reveal(group, glyph: glyph, in: index)
             let overflowKey = group.id + "|" + glyph.itemID
             let placementStart = ProcessInfo.processInfo.systemUptime
             let placement = await Self.placeVisibly(item, previouslyOverflowed: neededOverflow.contains(overflowKey))
@@ -599,26 +611,13 @@ final class Enclosure {
         }
     }
 
-    /// The pill lists hidden apps that aren't running, and an app that isn't
-    /// running has no menu bar item to open, so it is launched first.
-    private func launchIfNeeded(_ group: Group) async throws -> Bool {
-        guard NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty else { return false }
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: group.ownerID) else {
-            throw BarError("\(group.displayName) isn’t running, and macOS couldn’t find the app to open it.")
-        }
-        Diagnostics.log("Open \(group.id): launching it")
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        configuration.addsToRecentItems = false
-        do {
-            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
-        } catch {
-            throw BarError("\(group.displayName) isn’t running and couldn’t be opened: \(error.localizedDescription)")
-        }
-        return true
+    /// The pill lists only running apps, but one can quit before its click lands.
+    private func requireRunning(_ group: Group) throws {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: group.ownerID).isEmpty else { return }
+        throw BarError("\(group.displayName) isn’t running anymore, so it has no menu bar item to open.")
     }
 
-    private func reveal(_ group: Group, glyph: Glyph, in index: SettingIndex, launched: Bool) async throws -> Item {
+    private func reveal(_ group: Group, glyph: Glyph, in index: SettingIndex) async throws -> Item {
         if let key = Kilobat.key(for: group) {
             if Kilobat.isOn(key) { _ = try await Kilobat.setButton(key, shown: false) }
             if let item = try await Kilobat.setButton(key, shown: true).item { return item }
@@ -630,9 +629,9 @@ final class Enclosure {
                 try await alwaysShow(group, in: index)
                 start = ProcessInfo.processInfo.systemUptime
             }
-            // A busy or just-launched app can take seconds to publish its item;
-            // macOS's own items appear within a fraction of a second.
-            let timeout: Double = launched ? 15 : group.hiding == .systemSwitch ? 3 : 10
+            // A busy app can take seconds to publish its item; macOS's own
+            // items appear within a fraction of a second.
+            let timeout: Double = group.hiding == .systemSwitch ? 3 : 10
             let poll = MenuBarPoll(timeout: timeout, backoff: 100)
             var refreshedRule = false
             repeat {
