@@ -8,9 +8,23 @@ import CoreMediaIO
 @MainActor
 final class CaptureMonitor {
     struct Capture: Equatable {
-        /// Names of the apps reading the microphone.
-        var microphone: [String]
+        struct App: Equatable {
+            var name: String
+            var url: URL?
+        }
+        /// The apps reading the microphone.
+        var apps: [App]
         var camera: Bool
+        var microphone: [String] { apps.map(\.name) }
+
+        init(apps: [App], camera: Bool) {
+            self.apps = apps
+            self.camera = camera
+        }
+
+        init(microphone: [String], camera: Bool) {
+            self.init(apps: microphone.map { App(name: $0, url: nil) }, camera: camera)
+        }
     }
 
     private var timer: Timer?
@@ -65,7 +79,7 @@ final class CaptureMonitor {
     private func poll() {
         defer { if listeners.isRunning { schedule() } }
         let microphone = Self.appsRecordingAudio().filter { !Self.ignored.contains($0) }
-        let now = Capture(microphone: Self.names(microphone), camera: Self.cameraInUse())
+        let now = Capture(apps: Self.apps(microphone), camera: Self.cameraInUse())
         let capturing = !now.microphone.isEmpty || now.camera
         guard capturing != isCapturing else {
             disagreeingSince = nil
@@ -88,17 +102,48 @@ final class CaptureMonitor {
         return String(cString: buffer)
     }
 
-    /// App names, or the bundle ID when the app can't be found.
+    /// App names, or the bundle ID when the app can't be found. A helper
+    /// process inside an app's bundle (Granola Helper) is named by that app.
     nonisolated static func names(_ ids: [String]) -> [String] {
+        apps(ids).map(\.name)
+    }
+
+    nonisolated static func apps(_ ids: [String]) -> [Capture.App] {
         var seen = Set<String>()
         return ids.compactMap { id in
             let pid = id.hasPrefix("pid ") ? pid_t(id.dropFirst(4)) : nil
-            let name = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.localizedName ?? processName($0) }
-                ?? NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName
-                ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path) }
+            let path = pid.flatMap(executablePath)
+                ?? NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.bundleURL?.path
+                ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?.path
+            let url = path.flatMap(outermostApp)
+            let name = url.map(appName)
+                ?? pid.flatMap { NSRunningApplication(processIdentifier: $0)?.localizedName ?? processName($0) }
                 ?? id
-            return seen.insert(name).inserted ? name : nil
+            return seen.insert(name).inserted ? Capture.App(name: name, url: url) : nil
         }
+    }
+
+    nonisolated static func executablePath(_ pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
+    /// The first `.app` in the path: the app a helper belongs to.
+    nonisolated static func outermostApp(_ path: String) -> URL? {
+        var url = URL(fileURLWithPath: "/")
+        for component in URL(fileURLWithPath: path).pathComponents.dropFirst() {
+            url.appendPathComponent(component)
+            if component.hasSuffix(".app") { return url }
+        }
+        return nil
+    }
+
+    nonisolated static func appName(_ url: URL) -> String {
+        let info = Bundle(url: url)?.localizedInfoDictionary ?? [:]
+        let base = Bundle(url: url)?.infoDictionary ?? [:]
+        let name = (info["CFBundleDisplayName"] ?? base["CFBundleDisplayName"] ?? info["CFBundleName"] ?? base["CFBundleName"]) as? String
+        return name.flatMap { $0.isEmpty ? nil : $0 } ?? url.deletingPathExtension().lastPathComponent
     }
 
     /// macOS's own listeners, which read the microphone without the recording

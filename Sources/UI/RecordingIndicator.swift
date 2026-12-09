@@ -1,8 +1,9 @@
 import AppKit
+import SwiftUI
 
 /// While the allow-list hides apps, macOS also hides its own indicator naming
 /// the app that records (see RuntimeVisibility). This orange icon stands in for
-/// it, beside the clock, and lists who is recording when clicked.
+/// it, beside the clock, and shows who is recording when clicked.
 ///
 /// The item stays in the bar at zero width while nothing records: macOS puts a
 /// status item that was hidden and shown again somewhere else, and moving it
@@ -10,7 +11,12 @@ import AppKit
 @MainActor
 final class RecordingIndicator {
     private var item: NSStatusItem?
-    private let menu = NSMenu()
+    private var capture: CaptureMonitor.Capture?
+    private var since = Date()
+    private var card: NSPanel?
+    private var outsideClicks: [Any] = []
+    /// Called by the card's Turn Off button.
+    var onTurnOff: () -> Void = {}
 
     nonisolated static let label = "Recording"
     private static let placedKey = "RecordingIndicatorPlaced"
@@ -39,26 +45,22 @@ final class RecordingIndicator {
     func show(_ capture: CaptureMonitor.Capture) {
         setInstalled(true)
         guard let item else { return }
+        if !isShown { since = Date() }
         isShown = true
+        self.capture = capture
         item.length = NSStatusItem.squareLength
-        let lines = Self.lines(for: capture)
         item.button?.image = Self.image(camera: capture.microphone.isEmpty && capture.camera)
-        item.button?.toolTip = lines.joined(separator: "\n")
-        menu.removeAllItems()
-        for line in lines {
-            let entry = NSMenuItem(title: line, action: nil, keyEquivalent: "")
-            entry.isEnabled = false
-            menu.addItem(entry)
-        }
+        item.button?.toolTip = nil
+        if card != nil { showCard() }
     }
 
     /// Shrinks to zero width in place.
     func hide() {
         isShown = false
+        capture = nil
+        closeCard()
         item?.length = 0
         item?.button?.image = nil
-        item?.button?.toolTip = nil
-        menu.removeAllItems()
     }
 
     /// Gives the empty item its width so it can be dragged; `hide()` ends this.
@@ -71,9 +73,90 @@ final class RecordingIndicator {
         let item = NSStatusBar.system.statusItem(withLength: 0)
         item.autosaveName = "RecordingIndicator"
         item.behavior = []
-        item.menu = menu
         item.button?.setAccessibilityLabel(Self.label)
+        item.button?.target = self
+        item.button?.action = #selector(toggleCard)
         return item
+    }
+
+    @objc private func toggleCard() {
+        if card != nil { closeCard() } else { showCard() }
+    }
+
+    private func showCard() {
+        guard let capture, let button = item?.button, let window = button.window else { return }
+        let view = RecordingCard(camera: capture.microphone.isEmpty, summary: Self.summary(for: capture), detail: Self.detail(for: capture, since: since),
+                                 showTitle: capture.apps.first.map { "Show " + $0.name },
+                                 show: { [weak self] in self?.showApp() },
+                                 turnOff: { [weak self] in self?.closeCard(); self?.onTurnOff() })
+        let panel = card ?? Self.makePanel()
+        let hosting = NSHostingView(rootView: view)
+        let effect = panel.contentView as! NSVisualEffectView
+        effect.subviews.forEach { $0.removeFromSuperview() }
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        effect.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: effect.leadingAnchor), hosting.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: effect.topAnchor), hosting.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+        ])
+        panel.setContentSize(hosting.fittingSize)
+        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? .zero
+        let x = min(max(anchor.midX - panel.frame.width / 2, screen.minX + 8), screen.maxX - panel.frame.width - 8)
+        panel.setFrameTopLeftPoint(NSPoint(x: x, y: anchor.minY - 6))
+        panel.orderFrontRegardless()
+        if card == nil {
+            card = panel
+            button.highlight(true)
+            let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+            if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
+                MainActor.assumeIsolated { self?.closeCard() }
+            }) { outsideClicks.append(global) }
+            if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, event.window !== self.card, event.window !== self.item?.button?.window else { return }
+                    self.closeCard()
+                }
+                return event
+            }) { outsideClicks.append(local) }
+        }
+    }
+
+    private func closeCard() {
+        outsideClicks.forEach(NSEvent.removeMonitor)
+        outsideClicks = []
+        card?.orderOut(nil)
+        card = nil
+        item?.button?.highlight(false)
+    }
+
+    private func showApp() {
+        closeCard()
+        guard let app = capture?.apps.first else { return }
+        if let url = app.url {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        } else {
+            NSRunningApplication.runningApplications(withBundleIdentifier: app.name).first?.activate()
+        }
+    }
+
+    private static func makePanel() -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+                            backing: .buffered, defer: false)
+        let effect = NSVisualEffectView()
+        effect.material = .menu
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 12
+        effect.layer?.masksToBounds = true
+        panel.contentView = effect
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .transient]
+        return panel
     }
 
     private static func image(camera: Bool) -> NSImage? {
@@ -86,7 +169,52 @@ final class RecordingIndicator {
         return image
     }
 
-    nonisolated static func lines(for capture: CaptureMonitor.Capture) -> [String] {
-        capture.microphone.map { $0 + " is using the microphone" } + (capture.camera ? ["The camera is in use"] : [])
+    /// "Granola is recording", "Granola and Zoom are recording".
+    nonisolated static func summary(for capture: CaptureMonitor.Capture) -> String {
+        let names = capture.microphone
+        guard !names.isEmpty else { return "The camera is in use" }
+        let list = ListFormatter.localizedString(byJoining: names)
+        return list + (names.count == 1 ? " is recording" : " are recording")
+    }
+
+    nonisolated static func detail(for capture: CaptureMonitor.Capture, since: Date, now: Date = Date()) -> String {
+        let source = capture.microphone.isEmpty ? "Camera" : capture.camera ? "Microphone and camera" : "Microphone"
+        let minutes = Int(now.timeIntervalSince(since) / 60)
+        let duration = minutes < 1 ? "just started" : minutes < 60 ? "\(minutes) min"
+            : "\(minutes / 60) h \(minutes % 60) min"
+        return source + " · " + duration
+    }
+}
+
+private struct RecordingCard: View {
+    let camera: Bool
+    let summary: String
+    let detail: String
+    let showTitle: String?
+    let show: () -> Void
+    let turnOff: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: camera ? "video.fill" : "mic.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.orange))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Button("Turn Off", action: turnOff)
+                    .help("Stop showing who is recording. It can be turned on again in Settings.")
+                Spacer()
+                if let showTitle { Button(showTitle, action: show).keyboardShortcut(.defaultAction) }
+            }
+        }
+        .padding(14)
+        .frame(width: 270)
     }
 }

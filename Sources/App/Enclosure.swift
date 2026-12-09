@@ -708,17 +708,24 @@ final class Enclosure {
     }
 
     /// There is no accessibility action for a status item's right-click, so
-    /// the pointer clicks it and returns to where it was. An app without a
-    /// context menu (Kilobat) can flash one and close it at once; its menu then
-    /// opens with a left click instead.
+    /// the pointer clicks it and returns to where it was.
     private func rightClick(_ item: Item, at rect: CGRect, of group: Group) async throws {
         let owners = owners(of: item, in: group)
         let previous = await Self.windows(of: owners)
-        if let opened = await click(at: rect, button: .right, owners: owners, previous: previous) {
+        var outcome = await click(at: rect, button: .right, owners: owners, previous: previous)
+        // A just-shown item can still be laying out, which closes the menu it
+        // opened (Kilobat fills in its text): the next right-click holds.
+        for _ in 0..<2 where outcome.flashed {
+            try await Task.sleep(for: .milliseconds(250))
+            let now = AX.frame(item.element)
+            outcome = await click(at: now.isEmpty ? rect : now, button: .right, owners: owners, previous: previous)
+        }
+        if let opened = outcome.opened {
             Diagnostics.log("Open \(group.id): right-click opened it")
             watchUntilClosed(owners: owners, previous: previous, opened: opened)
-        } else if let opened = await click(at: rect, button: .left, owners: owners, previous: previous) {
-            Diagnostics.log("Open \(group.id): right-click opened nothing that stayed; a click opened it")
+        } else if outcome.flashed, let opened = await click(at: AX.frame(item.element).isEmpty ? rect : AX.frame(item.element),
+                                                            button: .left, owners: owners, previous: previous).opened {
+            Diagnostics.log("Open \(group.id): its context menu kept closing; a click opened its menu")
             watchUntilClosed(owners: owners, previous: previous, opened: opened)
         } else {
             Diagnostics.log("Open \(group.id): right-click opened nothing; left shown for a click")
@@ -726,9 +733,10 @@ final class Enclosure {
         }
     }
 
-    /// Clicks the item and returns the owners' new windows if one opened and is
-    /// still open a moment later.
-    private func click(at rect: CGRect, button: CGMouseButton, owners: Set<pid_t>, previous: Set<UInt32>) async -> Set<UInt32>? {
+    /// Clicks the item. `opened` holds the owners' new windows if one opened
+    /// and is still open a moment later; `flashed` means one opened and closed.
+    private func click(at rect: CGRect, button: CGMouseButton, owners: Set<pid_t>,
+                       previous: Set<UInt32>) async -> (opened: Set<UInt32>?, flashed: Bool) {
         let point = CGPoint(x: rect.midX, y: rect.midY)
         await Task.detached(priority: .userInitiated) { Mouse.click(at: point, button: button) }.value
         var opened = Set<UInt32>()
@@ -736,10 +744,10 @@ final class Enclosure {
             try? await Task.sleep(for: .milliseconds(40))
             opened = await Self.windows(of: owners).subtracting(previous)
         }
-        guard !opened.isEmpty else { return nil }
+        guard !opened.isEmpty else { return (nil, false) }
         try? await Task.sleep(for: .milliseconds(150))
         let still = await Self.windows(of: owners).subtracting(previous)
-        return still.isEmpty ? nil : still
+        return still.isEmpty ? (nil, true) : (still, false)
     }
 
     /// AXPress first: it leaves the pointer alone. Some apps (Kilobat) ignore
@@ -760,7 +768,7 @@ final class Enclosure {
         if !opened.isEmpty {
             Diagnostics.log("Open \(group.id): AXPress opened it (\(outcome.rawValue))")
             watchUntilClosed(owners: owners, previous: previous, opened: opened)
-        } else if let rect, let clicked = await click(at: rect, button: .left, owners: owners, previous: previous) {
+        } else if let rect, let clicked = await click(at: rect, button: .left, owners: owners, previous: previous).opened {
             Diagnostics.log("Open \(group.id): AXPress opened nothing (\(outcome.rawValue)); a click opened it")
             watchUntilClosed(owners: owners, previous: previous, opened: clicked)
         } else {

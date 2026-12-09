@@ -289,10 +289,18 @@ func onboardingLayoutTests() {
 }
 
 func recordingIndicatorTests() {
-    let lines = RecordingIndicator.lines(for: .init(microphone: ["Zoom", "Safari"], camera: true))
-    expect(lines == ["Zoom is using the microphone", "Safari is using the microphone", "The camera is in use"], "Indicator lines: \(lines)")
+    let both = CaptureMonitor.Capture(microphone: ["Zoom", "Safari"], camera: true)
+    expect(RecordingIndicator.summary(for: both) == "Zoom and Safari are recording", "Summary: \(RecordingIndicator.summary(for: both))")
+    expect(RecordingIndicator.summary(for: .init(microphone: ["Granola"], camera: false)) == "Granola is recording", "One recorder")
+    expect(RecordingIndicator.summary(for: .init(microphone: [], camera: true)) == "The camera is in use", "Camera only")
+    let start = Date(timeIntervalSince1970: 0)
+    let detail = RecordingIndicator.detail(for: both, since: start, now: start.addingTimeInterval(12 * 60 + 5))
+    expect(detail == "Microphone and camera · 12 min", "Detail: \(detail)")
     let own = CaptureMonitor.names(["pid \(getpid())"])
     expect(own.count == 1 && !own[0].hasPrefix("pid"), "A recorder without a bundle ID is named by its process: \(own)")
+    let helper = "/Applications/Granola.app/Contents/Frameworks/Granola Helper.app/Contents/MacOS/Granola Helper"
+    expect(CaptureMonitor.outermostApp(helper)?.path == "/Applications/Granola.app", "A helper belongs to its outer app")
+    expect(CaptureMonitor.outermostApp("/usr/bin/say") == nil, "A tool outside an app has no app")
 }
 
 func pillAvailabilityTests() {

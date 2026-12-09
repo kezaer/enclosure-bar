@@ -72,6 +72,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             Task { self?.prepareSettings() }
         }
         capture.onChange = { [weak self] in self?.updateRecordingIndicator($0) }
+        recordingIndicator.onTurnOff = { [weak self] in self?.preferences.showsRecordingIndicator = false }
 
         hotKey = HotKey.optionSpace { [weak self] in self?.togglePill() }
         if hotKey == nil { statusItem.button?.toolTip = "Enclosure Bar — ⌥Space is in use by another app" }
