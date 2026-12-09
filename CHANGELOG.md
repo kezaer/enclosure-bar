@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.3
+
+- While an app records and Enclosure Bar is hiding apps, an orange microphone (or camera) appears beside Control Center, standing in for macOS's own recording indicator, which hiding apps also hides. It shows up within a second of recording starting. Click it for a card naming the app that records, for how long, with buttons to bring that app forward or turn the indicator off. Your hidden apps stay hidden.
+- Right-clicking an app in Enclosure Bar opens its context menu reliably, including Kilobat's. Apps that ignore Enclosure Bar's accessibility press, such as Kilobat, now open with a single click instead of needing a second one.
+- Test sessions keep apps built outside /Applications visible, so agents can test a fresh build from Xcode or a build folder.
+- Settings → Agents: Allow agents is a switch, and connecting agents appears below it once it's on. Agents are listed by their command-line names with their own icons, MCP tools are always added, the `enclosure-bar` command installs on its own, and Copy Steps sets up agent apps that aren't listed.
+
 ## 1.3.2
 
 - Right-clicking an app's icon in Enclosure Bar now opens that app's own context menu, as a right-click in the menu bar would. Right-clicking anywhere else in Enclosure Bar still shows Enclosure Bar's menu.
