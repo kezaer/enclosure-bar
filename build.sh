@@ -60,6 +60,8 @@ mv -f "$obj/unsigned-binary" "$bundle/Contents/MacOS/enclosure-bar"
 mkdir -p "$bundle/Contents/Resources"
 mkdir -p "$bundle/Contents/Resources/enclosure-bar"
 cp Resources/enclosure-bar/SKILL.md "$bundle/Contents/Resources/enclosure-bar/SKILL.md"
+rm -rf "$bundle/Contents/Resources/agent-icons"
+cp -R Resources/agent-icons "$bundle/Contents/Resources/agent-icons"
 sed -n '/^\/\/ MIT License$/,/^\/\/----/{ /^\/\/----/!s,^\/\/ *,,p; }' Vendor/toml/toml-3.4.0.hpp > "$bundle/Contents/Resources/toml-LICENSE.txt"
 cp Vendor/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE.txt"
 

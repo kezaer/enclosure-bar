@@ -68,86 +68,81 @@ struct AgentSetupView: View {
     /// The skill and MCP tools for each agent app, and the command.
     private var connect: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Connect your agents")
-                        .font(onboarding ? .title2.weight(.semibold) : .headline)
-                    Text("Installs the Enclosure Bar skill for menu bar tests and its MCP tools in each agent app.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Button(copiedConfig ? "MCP config copied" : "Other agent apps…") { copyConfig() }
-                    .buttonStyle(.link)
-                    .controlSize(.small)
-                    .help("Copy the MCP stdio configuration for another agent app")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Connect your agents")
+                    .font(onboarding ? .title2.weight(.semibold) : .headline)
+                Text("Installs the Enclosure Bar skill for menu bar tests and its MCP tools in each agent app.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if rows.isEmpty {
                 ProgressView("Checking providers…").frame(maxWidth: .infinity, minHeight: 160)
             } else {
+                let cards = rows.map { AnyView(card($0)) } + [AnyView(commandCard), AnyView(otherAppsCard)]
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
-                    ForEach(Array(stride(from: 0, to: rows.count, by: 2)), id: \.self) { i in
+                    ForEach(Array(stride(from: 0, to: cards.count, by: 2)), id: \.self) { i in
                         GridRow {
-                            card(rows[i])
-                            if i + 1 < rows.count { card(rows[i + 1]) }
+                            cards[i]
+                            if i + 1 < cards.count { cards[i + 1] } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
                         }
                     }
                 }
             }
-
-            HStack {
-                if let command {
-                    Label("Command installed", systemImage: "checkmark.circle")
-                    Text(command.path.replacingOccurrences(of: installer.home.path + "/", with: "~/"))
-                        .font(.caption.monospaced()).foregroundStyle(.secondary)
-                } else {
-                    Button("Install enclosure-bar command") { perform { try installer.installCommand() } }
-                }
-            }
         }
+    }
+
+    /// Puts `enclosure-bar` on the PATH, for agents that use the command line.
+    private var commandCard: some View {
+        CardFrame(title: "enclosure-bar command", icon: Image(systemName: "terminal")) {
+            Text(command.map { "On your PATH in " + $0.deletingLastPathComponent().path.replacingOccurrences(of: installer.home.path, with: "~") }
+                 ?? "Lets agents run Enclosure Bar from a shell")
+                .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 2)
+            if command == nil { Button("Install") { perform { try installer.installCommand() } } }
+        }
+        .help("Links enclosure-bar into a folder on your PATH, so agents can run enclosure-bar ctl")
+    }
+
+    /// For agent apps without a card: what to tell them, ready to paste.
+    private var otherAppsCard: some View {
+        CardFrame(title: "Other agent apps", icon: Image(systemName: "ellipsis.circle")) {
+            Text("Copy setup instructions").font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 2)
+            Button(copiedConfig ? "Copied" : "Copy") { copyInstructions() }
+        }
+        .help("Copies the MCP server configuration and where to find the skill, for an agent app not listed here")
     }
 
     private func card(_ row: AgentInstallStatus) -> some View {
         let p = row.provider
         let selectable = canInstall(row)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
-                Image(systemName: symbol(p)).foregroundStyle(.secondary).accessibilityHidden(true)
-                Text(p.name).font(.headline)
-                Spacer()
-                if selectable {
-                    Toggle("Select \(p.name)", isOn: Binding(get: { selected.contains(p) }, set: {
-                        if $0 { deselected.remove(p) } else { deselected.insert(p) }
-                    })).labelsHidden().toggleStyle(.checkbox)
-                }
+        return CardFrame(title: p.name, icon: Self.icon(p), accessory: {
+            if selectable {
+                Toggle("Select \(p.name)", isOn: Binding(get: { selected.contains(p) }, set: {
+                    if $0 { deselected.remove(p) } else { deselected.insert(p) }
+                })).labelsHidden().toggleStyle(.checkbox)
             }
-            HStack(spacing: 5) {
-                Text(row.label).font(.callout).foregroundStyle(.secondary)
-                Spacer(minLength: 2)
-                if !row.complete() {
-                    Button(row.needsUpdate ? "Update" : "Install") { change(.install, [p]) }
-                        .disabled(!selectable)
-                }
-                if row.hasInstall { Button("Remove") { change(.remove, [p]) } }
-                if let issue = row.issue { Button("Details") { message = "\(p.name): \(issue)" } }
+        }) {
+            Text(row.label).font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 2)
+            if !row.complete() {
+                Button(row.needsUpdate ? "Update" : "Install") { change(.install, [p]) }
+                    .disabled(!selectable)
             }
-            .controlSize(.small)
+            if row.hasInstall { Button("Remove") { change(.remove, [p]) } }
+            if let issue = row.issue { Button("Details") { message = "\(p.name): \(issue)" } }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
         .opacity(row.detected || row.hasInstall ? 1 : 0.55)
     }
 
-    private func symbol(_ p: AgentProvider) -> String {
-        switch p {
-        case .claude: "asterisk"
-        case .codex: "terminal"
-        case .cursor: "cursorarrow"
-        case .gemini: "sparkles"
-        case .agents: "folder"
-        }
+    /// The agent app's own mark, drawn in the text color like a symbol.
+    static func icon(_ p: AgentProvider) -> Image {
+        guard p != .agents,
+              let url = AgentTools.appBundle.resourceURL?.appendingPathComponent("agent-icons/\(p.rawValue).svg"),
+              let image = NSImage(contentsOf: url) else { return Image(systemName: "folder") }
+        image.isTemplate = true
+        return Image(nsImage: image)
     }
 
     private func reload() async {
@@ -182,12 +177,58 @@ struct AgentSetupView: View {
         }
     }
 
-    private func copyConfig() {
+    private func copyInstructions() {
         do {
             let config = ["mcpServers": ["enclosure-bar": ["command": installer.executable.path, "args": ["mcp"]] as JSONObject]]
             let data = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes])
+            let text = """
+            Set up Enclosure Bar for menu bar app tests:
+
+            1. Add this MCP server to the agent app's MCP configuration:
+
+            \(String(decoding: data, as: UTF8.self))
+
+            2. Install the skill that explains when and how to use it: copy
+               \(installer.skillResource.path)
+               into the agent's skills folder as enclosure-bar/SKILL.md.
+
+            Without MCP, agents can run \(command?.path ?? installer.executable.path) ctl --help.
+            """
             NSPasteboard.general.clearContents()
-            copiedConfig = NSPasteboard.general.setString(String(decoding: data, as: UTF8.self), forType: .string)
+            copiedConfig = NSPasteboard.general.setString(text, forType: .string)
         } catch { message = error.localizedDescription }
+    }
+}
+
+/// One tile in the agents grid: an icon and title, then a status line with buttons.
+private struct CardFrame<Accessory: View, Status: View>: View {
+    let title: String
+    let icon: Image
+    @ViewBuilder var accessory: Accessory
+    @ViewBuilder var status: Status
+
+    init(title: String, icon: Image, @ViewBuilder accessory: () -> Accessory = { EmptyView() },
+         @ViewBuilder status: () -> Status) {
+        self.title = title
+        self.icon = icon
+        self.accessory = accessory()
+        self.status = status()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                icon.resizable().scaledToFit().frame(width: 15, height: 15)
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(title).font(.headline)
+                Spacer()
+                accessory
+            }
+            // A card without a button keeps the height of the ones with one.
+            HStack(spacing: 5) { status }.controlSize(.small).frame(minHeight: 22)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
     }
 }

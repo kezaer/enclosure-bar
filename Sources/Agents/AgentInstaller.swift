@@ -7,11 +7,11 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
 
     var name: String {
         switch self {
-        case .claude: "Claude Code"
+        case .claude: "Claude Code CLI"
         case .codex: "Codex CLI"
-        case .cursor: "Cursor"
+        case .cursor: "Cursor CLI"
         case .gemini: "Gemini CLI"
-        case .agents: ".agents"
+        case .agents: "Shared .agents folder"
         }
     }
 
