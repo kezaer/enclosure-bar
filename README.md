@@ -29,7 +29,7 @@ Or download the disk image from the [latest release](https://github.com/kezaer/e
 
 ## For coding agents
 
-Open **Settings → Agents** or **Agents…** in the Enclosure Bar menu. Under **Connect your agents**, select your clients and choose **Install for N**. The welcome window offers the same setup. Each client gets a skill for isolating a menu bar icon, testing it and restoring the menu bar. **Also add MCP tools** is on by default. Clear it for a skill-only install. The shared **.agents** directory always receives just the skill. **Other agent apps…** copies a generic MCP stdio configuration.
+Open **Settings → Agents** or **Agents…** in the Enclosure Bar menu. With **Allow agents to control Enclosure Bar** on, **Connect your agents** lists your clients: select them and choose **Install for N**. The welcome window offers the same setup. Each client gets a skill for isolating a menu bar icon, testing it and restoring the menu bar, plus the MCP tools. The shared **.agents** directory always receives just the skill. **Other agent apps…** copies a generic MCP stdio configuration.
 
 | Provider | Personal skill directory (under your home) | User MCP configuration |
 | --- | --- | --- |

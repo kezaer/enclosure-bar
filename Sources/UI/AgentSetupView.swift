@@ -6,16 +6,17 @@ struct AgentSetupView: View {
     var onDone: (() -> Void)?
     @State private var rows: [AgentInstallStatus] = []
     @State private var deselected = Set<AgentProvider>()
-    @State private var includeMCP = true
     @State private var copiedConfig = false
     @State private var command: URL?
     @State private var busy = true
     @State private var message: String?
 
+    @Bindable private var preferences = Preferences.shared
+
     private var onboarding: Bool { onContinue != nil }
 
     private func canInstall(_ row: AgentInstallStatus) -> Bool {
-        row.detected && row.issue == nil && !row.complete(includeMCP: includeMCP)
+        row.detected && row.issue == nil && !row.complete()
     }
 
     private var selected: Set<AgentProvider> {
@@ -24,16 +25,57 @@ struct AgentSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Connect your agents")
-                    .font(.title2.weight(.semibold))
-                Text("Install the Enclosure Bar skill for menu bar tests. Add MCP tools to control the app directly from your agent.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if !onboarding {
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Allow agents to control Enclosure Bar").font(.callout)
+                        Text("Coding agents can hide and restore menu bar icons while they test an app")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Toggle("Allow agents to control Enclosure Bar", isOn: $preferences.allowAgents)
+                        .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                }
             }
-
+            if onboarding || preferences.allowAgents {
+                if !onboarding { Divider() }
+                connect
+            }
+            if let message {
+                Text(message).font(.callout).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
             HStack {
-                Toggle("Also add MCP tools", isOn: $includeMCP).toggleStyle(.checkbox)
+                Spacer()
+                if let onContinue { Button("Skip", action: onContinue).keyboardShortcut(.cancelAction) }
+                if (onboarding || preferences.allowAgents) && rows.contains(where: canInstall) {
+                    Button("Install for \(selected.count)") { change(.install, selected, finish: onboarding) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(selected.isEmpty)
+                }
+                if let onDone { Button("Done", action: onDone).keyboardShortcut(.defaultAction) }
+            }
+        }
+        .disabled(busy)
+        .task {
+            busy = true
+            await reload()
+            if !Task.isCancelled { busy = false }
+        }
+    }
+
+    /// The skill and MCP tools for each agent app, and the command.
+    private var connect: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Connect your agents")
+                        .font(onboarding ? .title2.weight(.semibold) : .headline)
+                    Text("Installs the Enclosure Bar skill for menu bar tests and its MCP tools in each agent app.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer()
                 Button(copiedConfig ? "MCP config copied" : "Other agent apps…") { copyConfig() }
                     .buttonStyle(.link)
@@ -63,31 +105,6 @@ struct AgentSetupView: View {
                     Button("Install enclosure-bar command") { perform { try installer.installCommand() } }
                 }
             }
-
-            if !onboarding {
-                Divider()
-                Toggle("Allow agents to control Enclosure Bar", isOn: Bindable(Preferences.shared).allowAgents)
-            }
-            if let message {
-                Text(message).font(.callout).foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            }
-            HStack {
-                Spacer()
-                if let onContinue { Button("Skip", action: onContinue).keyboardShortcut(.cancelAction) }
-                if rows.contains(where: canInstall) {
-                    Button("Install for \(selected.count)") { change(.install, selected, finish: onboarding) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(selected.isEmpty)
-                }
-                if let onDone { Button("Done", action: onDone).keyboardShortcut(.defaultAction) }
-            }
-        }
-        .disabled(busy)
-        .task(id: includeMCP) {
-            busy = true
-            await reload()
-            if !Task.isCancelled { busy = false }
         }
     }
 
@@ -108,7 +125,7 @@ struct AgentSetupView: View {
             HStack(spacing: 5) {
                 Text(row.label).font(.callout).foregroundStyle(.secondary)
                 Spacer(minLength: 2)
-                if !row.complete(includeMCP: includeMCP) {
+                if !row.complete() {
                     Button(row.needsUpdate ? "Update" : "Install") { change(.install, [p]) }
                         .disabled(!selectable)
                 }
@@ -134,8 +151,8 @@ struct AgentSetupView: View {
     }
 
     private func reload() async {
-        let (fresh, link) = await Task.detached { [installer, includeMCP] in
-            (AgentProvider.allCases.map { installer.status($0, includeMCP: includeMCP) }, installer.installedCommand)
+        let (fresh, link) = await Task.detached { [installer] in
+            (AgentProvider.allCases.map { installer.status($0) }, installer.installedCommand)
         }.value
         guard !Task.isCancelled else { return }
         rows = fresh
@@ -143,10 +160,10 @@ struct AgentSetupView: View {
     }
 
     private func change(_ action: AgentInstallAction, _ providers: Set<AgentProvider>, finish: Bool = false) {
-        perform(finish: finish) { [installer, includeMCP] in
+        perform(finish: finish) { [installer] in
             var errors: [String] = []
             for p in AgentProvider.allCases where providers.contains(p) {
-                do { try installer.apply(action, to: p, mcp: action == .remove || includeMCP) }
+                do { try installer.apply(action, to: p, mcp: true) }
                 catch { errors.append("\(p.name): \(error.localizedDescription)") }
             }
             if !errors.isEmpty { throw BarError(errors.joined(separator: "\n")) }
