@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2
+
+- Right-clicking an app's icon in Enclosure Bar now opens that app's own context menu, as a right-click in the menu bar would. Right-clicking anywhere else in Enclosure Bar still shows Enclosure Bar's menu.
+- Enclosure Bar and Settings list only apps that are running. A hidden app that you quit stays hidden and comes back into Enclosure Bar, not the menu bar, when you open it again. Clicking an icon no longer launches a closed app and waits for it.
+- The Settings window stays centered when you switch between Menu Bar and Agents.
+
 ## 1.3.1
 
 - The Enclosure Bar skill for coding agents is rewritten. It checks Enclosure Bar's status first, asks before installing anything, spells out clear safety rules, and has a table of the commands it can use.
