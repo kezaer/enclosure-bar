@@ -3,19 +3,44 @@ import AppKit
 /// While the allow-list hides apps, macOS also hides its own indicator naming
 /// the app that records (see RuntimeVisibility). This orange icon stands in for
 /// it, beside the clock, and lists who is recording when clicked.
+///
+/// The item stays in the bar at zero width while nothing records: macOS puts a
+/// status item that was hidden and shown again somewhere else, and moving it
+/// back takes a drag that has to wait for a pause in the user's input.
 @MainActor
 final class RecordingIndicator {
     private var item: NSStatusItem?
     private let menu = NSMenu()
 
     nonisolated static let label = "Recording"
+    private static let placedKey = "RecordingIndicatorPlaced"
 
-    var isShown: Bool { item?.isVisible == true }
+    private(set) var isShown = false
+
+    /// Whether the item has been dragged beside the clock. macOS restores the
+    /// place of a status item that is present when the app launches.
+    var isPlaced: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.placedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.placedKey) }
+    }
+
+    /// Adds the zero-width item, or removes it while the feature is off.
+    func setInstalled(_ installed: Bool) {
+        if installed {
+            let item = item ?? makeItem()
+            self.item = item
+            item.isVisible = true
+        } else {
+            hide()
+            item?.isVisible = false
+        }
+    }
 
     func show(_ capture: CaptureMonitor.Capture) {
-        let item = item ?? makeItem()
-        self.item = item
-        item.isVisible = true
+        setInstalled(true)
+        guard let item else { return }
+        isShown = true
+        item.length = NSStatusItem.squareLength
         let lines = Self.lines(for: capture)
         item.button?.image = Self.image(camera: capture.microphone.isEmpty && capture.camera)
         item.button?.toolTip = lines.joined(separator: "\n")
@@ -27,13 +52,23 @@ final class RecordingIndicator {
         }
     }
 
-    /// Hidden rather than removed, so macOS keeps its place beside the clock.
+    /// Shrinks to zero width in place.
     func hide() {
-        item?.isVisible = false
+        isShown = false
+        item?.length = 0
+        item?.button?.image = nil
+        item?.button?.toolTip = nil
+        menu.removeAllItems()
+    }
+
+    /// Gives the empty item its width so it can be dragged; `hide()` ends this.
+    func widenForPlacement() {
+        guard !isShown else { return }
+        item?.length = NSStatusItem.squareLength
     }
 
     private func makeItem() -> NSStatusItem {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let item = NSStatusBar.system.statusItem(withLength: 0)
         item.autosaveName = "RecordingIndicator"
         item.behavior = []
         item.menu = menu

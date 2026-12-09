@@ -17,36 +17,67 @@ final class CaptureMonitor {
     /// nil while nothing records.
     private(set) var capture: Capture?
     var isCapturing: Bool { capture != nil }
-    /// Polls in a row that disagreed with `isCapturing`. Some apps open and close
-    /// the microphone every few seconds; the indicator follows only a change that lasts.
-    private var disagreements = 0
+    /// When polls began to disagree with `isCapturing`. Some apps open and close
+    /// the microphone every few seconds; the indicator follows only a change
+    /// that lasts: briefly for a start, longer for a stop.
+    private var disagreeingSince: TimeInterval?
+    /// Polls run quickly until then, after audio or camera hardware changed.
+    private var fastUntil: TimeInterval = 0
+    private var listeners = HardwareListeners()
     var onChange: (Capture?) -> Void = { _ in }
 
+    static let startDelay: TimeInterval = 0.4
+    static let stopDelay: TimeInterval = 3
+
     func setRunning(_ running: Bool) {
-        guard running != (timer != nil) else { return }
+        guard running != listeners.isRunning else { return }
         timer?.invalidate()
         timer = nil
-        disagreements = 0
+        disagreeingSince = nil
+        listeners.stop()
         guard running else { capture = nil; return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poll() }
+        // Event-driven, so a start is seen at once even while App Nap
+        // stretches the polling timer.
+        listeners.start { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.hardwareChanged() } }
         }
         poll()
     }
 
+    private func hardwareChanged() {
+        guard listeners.isRunning else { return }
+        fastUntil = ProcessInfo.processInfo.systemUptime + 4
+        poll()
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        let now = ProcessInfo.processInfo.systemUptime
+        let fast = disagreeingSince != nil || now < fastUntil
+        let timer = Timer(timeInterval: fast ? 0.2 : 1.5, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        timer.tolerance = fast ? 0.05 : 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
     private func poll() {
+        defer { if listeners.isRunning { schedule() } }
         let microphone = Self.appsRecordingAudio().filter { !Self.ignored.contains($0) }
         let now = Capture(microphone: Self.names(microphone), camera: Self.cameraInUse())
         let capturing = !now.microphone.isEmpty || now.camera
         guard capturing != isCapturing else {
-            disagreements = 0
+            disagreeingSince = nil
             // Another app joining or leaving updates the names at once.
             if capturing, now != capture { capture = now; onChange(now) }
             return
         }
-        disagreements += 1
-        guard disagreements >= 3 else { return }
-        disagreements = 0
+        let time = ProcessInfo.processInfo.systemUptime
+        let since = disagreeingSince ?? time
+        disagreeingSince = since
+        guard time - since >= (capturing ? Self.startDelay : Self.stopDelay) else { return }
+        disagreeingSince = nil
         capture = capturing ? now : nil
         onChange(capture)
     }
@@ -128,5 +159,81 @@ final class CaptureMonitor {
             var valueUsed: UInt32 = 0
             return CMIOObjectGetPropertyData(device, &running, 0, nil, UInt32(MemoryLayout<UInt32>.size), &valueUsed, &value) == noErr && value != 0
         }
+    }
+}
+
+/// Calls back when an app starts or stops using audio input or a camera:
+/// the audio process list, the audio devices, whether each is running, and
+/// whether each camera is running.
+private struct HardwareListeners {
+    private var audio: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+    private var cameras: [(CMIOObjectID, CMIOObjectPropertyAddress, CMIOObjectPropertyListenerBlock)] = []
+    private var changed: (() -> Void)?
+    var isRunning: Bool { changed != nil }
+
+    mutating func start(_ changed: @escaping () -> Void) {
+        stop()
+        self.changed = changed
+        let block: AudioObjectPropertyListenerBlock = { _, _ in changed() }
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDevices] {
+            addAudio(system, selector, block)
+        }
+        for device in Self.audioDevices() {
+            addAudio(device, kAudioDevicePropertyDeviceIsRunningSomewhere, block)
+        }
+        let cameraBlock: CMIOObjectPropertyListenerBlock = { _, _ in changed() }
+        for device in Self.cameraDevices() {
+            var address = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
+                                                    mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
+                                                    mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard))
+            if CMIOObjectAddPropertyListenerBlock(device, &address, DispatchQueue.global(qos: .userInitiated), cameraBlock) == noErr {
+                cameras.append((device, address, cameraBlock))
+            }
+        }
+    }
+
+    mutating func stop() {
+        for (object, address, block) in audio {
+            var address = address
+            AudioObjectRemovePropertyListenerBlock(object, &address, DispatchQueue.global(qos: .userInitiated), block)
+        }
+        for (object, address, block) in cameras {
+            var address = address
+            CMIOObjectRemovePropertyListenerBlock(object, &address, DispatchQueue.global(qos: .userInitiated), block)
+        }
+        audio = []
+        cameras = []
+        changed = nil
+    }
+
+    private mutating func addAudio(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ block: @escaping AudioObjectPropertyListenerBlock) {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        if AudioObjectAddPropertyListenerBlock(object, &address, DispatchQueue.global(qos: .userInitiated), block) == noErr {
+            audio.append((object, address, block))
+        }
+    }
+
+    private static func audioDevices() -> [AudioObjectID] {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
+        var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &devices) == noErr else { return [] }
+        return devices
+    }
+
+    private static func cameraDevices() -> [CMIOObjectID] {
+        var address = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
+                                                mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                                                mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+        var size: UInt32 = 0
+        guard CMIOObjectGetPropertyDataSize(CMIOObjectID(kCMIOObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
+        var devices = [CMIOObjectID](repeating: 0, count: Int(size) / MemoryLayout<CMIOObjectID>.size)
+        var used: UInt32 = 0
+        guard CMIOObjectGetPropertyData(CMIOObjectID(kCMIOObjectSystemObject), &address, 0, nil, size, &used, &devices) == noErr else { return [] }
+        return devices
     }
 }

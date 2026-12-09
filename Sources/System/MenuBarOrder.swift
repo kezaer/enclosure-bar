@@ -182,21 +182,25 @@ enum MenuBarOrder {
     /// left of Control Center, or the clock, the closest an app item can get to
     /// the clock. Returns whether it is there.
     static func placeBesideClock(ownItemLabeled label: String) throws -> Bool {
+        guard let (source, anchor, placed) = try clockNeighbor(ownItemLabeled: label) else { return false }
+        if placed { return true }
+        _ = drag(source, beside: anchor, after: false, retry: false)
+        if try isBesideClock(ownItemLabeled: label) { return true }
+        _ = drag(source, beside: anchor, after: false, retry: true)
+        return try isBesideClock(ownItemLabeled: label)
+    }
+
+    /// Whether the item already sits directly left of Control Center or the clock.
+    static func isBesideClock(ownItemLabeled label: String) throws -> Bool {
+        try clockNeighbor(ownItemLabeled: label)?.placed == true
+    }
+
+    private static func clockNeighbor(ownItemLabeled label: String) throws -> (source: BarSlot, anchor: BarSlot, placed: Bool)? {
         let layout = try slotsPerDisplay().max { $0.count < $1.count } ?? []
         guard let index = layout.firstIndex(where: { AX.pid($0.item.element) == getpid() && $0.item.label == label }),
               let anchor = layout.first(where: { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains($0.id) })
-        else { return false }
-        if layout.indices.contains(index + 1), layout[index + 1].id == anchor.id { return true }
-        let source = layout[index]
-        _ = drag(source, beside: anchor, after: false, retry: false)
-        func placed() throws -> Bool {
-            let now = try slotsPerDisplay().max { $0.count < $1.count } ?? []
-            guard let i = now.firstIndex(where: { AX.pid($0.item.element) == getpid() && $0.item.label == label }) else { return false }
-            return now.indices.contains(i + 1) && now[i + 1].id == anchor.id
-        }
-        if try placed() { return true }
-        _ = drag(source, beside: anchor, after: false, retry: true)
-        return try placed()
+        else { return nil }
+        return (layout[index], anchor, layout.indices.contains(index + 1) && layout[index + 1].id == anchor.id)
     }
 
     /// Drags the items of `groups` (app IDs) left of every other item, keeping

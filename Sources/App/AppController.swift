@@ -211,6 +211,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             pillPreviews?.cancel()
             settings?.finish()
             capture.setRunning(false)
+            indicatorPlacement?.cancel()
             recordingIndicator.hide()
         } else {
             updateCaptureMonitor()
@@ -252,6 +253,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Only needed while the allow-list hides macOS's own indicator.
     private func updateCaptureMonitor() {
         guard !enclosure.agentSessionActive else { return }
+        recordingIndicator.setInstalled(preferences.showsRecordingIndicator)
+        if preferences.showsRecordingIndicator, !recordingIndicator.isPlaced { placeRecordingIndicator() }
         capture.setRunning(preferences.showsRecordingIndicator && enclosure.hasRuntimeRule)
         updateRecordingIndicator(capture.capture)
     }
@@ -270,7 +273,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         } else if recordingIndicator.isShown {
             Diagnostics.log("Recording stopped: hiding the indicator")
-            indicatorPlacement?.cancel()
             recordingIndicator.hide()
         }
     }
@@ -278,26 +280,43 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var indicatorPlacement: Task<Void, Never>?
 
     /// New status items appear at the left end, and macOS 27 ignores a preferred
-    /// position, so the indicator is dragged beside the clock once. macOS keeps
-    /// that place while it is hidden. The drag waits for a pause in the user's
-    /// input, as it briefly takes over the pointer.
+    /// position, so the indicator is dragged beside the clock once, ahead of the
+    /// first recording. It then stays in the bar at zero width, which keeps its
+    /// place, also across launches. The drag waits for a pause in the user's
+    /// input, as it briefly takes over the pointer; checking needs no pause.
     private func placeRecordingIndicator() {
-        indicatorPlacement?.cancel()
-        indicatorPlacement = Task { [enclosure, recordingIndicator] in
-            let deadline = ProcessInfo.processInfo.systemUptime + 120
-            // Let the new item settle into the bar first.
-            try? await Task.sleep(for: .milliseconds(400))
-            while !Task.isCancelled, recordingIndicator.isShown, ProcessInfo.processInfo.systemUptime < deadline {
+        guard indicatorPlacement == nil else { return }
+        indicatorPlacement = Task { [weak self, enclosure, recordingIndicator] in
+            defer { self?.indicatorPlacement = nil }
+            let deadline = ProcessInfo.processInfo.systemUptime + 600
+            if recordingIndicator.isShown {
+                // Let the widened item settle into the bar first.
+                try? await Task.sleep(for: .milliseconds(300))
+                let placed = (try? await Task.detached(priority: .userInitiated) {
+                    try MenuBarOrder.isBesideClock(ownItemLabeled: RecordingIndicator.label)
+                }.value) == true
+                if placed { recordingIndicator.isPlaced = true; return }
+            }
+            while !Task.isCancelled, ProcessInfo.processInfo.systemUptime < deadline {
                 let idle = [CGEventType.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .keyDown, .flagsChanged, .scrollWheel]
                     .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
                 if idle >= 1.5, !enclosure.gate.isBusy {
                     let placed = try? await enclosure.gate.run {
-                        guard recordingIndicator.isShown else { return true }
+                        let widened = !recordingIndicator.isShown
+                        if widened {
+                            recordingIndicator.widenForPlacement()
+                            try? await Task.sleep(for: .milliseconds(300))
+                        }
+                        defer { if widened, !recordingIndicator.isShown { recordingIndicator.hide() } }
                         return try await Task.detached(priority: .userInitiated) {
                             try MenuBarOrder.placeBesideClock(ownItemLabeled: RecordingIndicator.label)
                         }.value
                     }
-                    if placed == true { return }
+                    if placed == true {
+                        Diagnostics.log("Recording indicator placed beside the clock")
+                        recordingIndicator.isPlaced = true
+                        return
+                    }
                 }
                 try? await Task.sleep(for: .seconds(1))
             }
