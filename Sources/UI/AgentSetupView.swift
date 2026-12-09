@@ -98,10 +98,11 @@ struct AgentSetupView: View {
 
     /// For agent apps without a card: what to tell them, ready to paste.
     private var otherAppsCard: some View {
-        CardFrame(title: "Other agent apps", icon: Image(systemName: "ellipsis.circle")) {
-            Text("Copy setup instructions").font(.callout).foregroundStyle(.secondary)
+        CardFrame(title: "Other agent apps", icon: Image(systemName: "ellipsis.circle"),
+                  caption: "Copies setup steps to paste into an agent app that isn’t listed: the MCP settings and where the skill is") {
+            Text(copiedConfig ? "Copied. Paste it into the app" : "Setup steps for any agent app").font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 2)
-            Button(copiedConfig ? "Copied" : "Copy") { copyInstructions() }
+            Button("Copy Steps") { copyInstructions() }
         }
         .help("Copies the MCP server configuration and where to find the skill, for an agent app not listed here")
     }
@@ -109,7 +110,8 @@ struct AgentSetupView: View {
     private func card(_ row: AgentInstallStatus) -> some View {
         let p = row.provider
         let selectable = canInstall(row)
-        return CardFrame(title: p.name, icon: Self.icon(p), accessory: {
+        return CardFrame(title: p.name, icon: Self.icon(p),
+                         caption: p == .agents ? "The skill for other agents that read skills from ~/.agents/skills" : nil, accessory: {
             if selectable {
                 Toggle("Select \(p.name)", isOn: Binding(get: { selected.contains(p) }, set: {
                     if $0 { deselected.remove(p) } else { deselected.insert(p) }
@@ -205,13 +207,15 @@ struct AgentSetupView: View {
 private struct CardFrame<Accessory: View, Status: View>: View {
     let title: String
     let icon: Image
+    var caption: String?
     @ViewBuilder var accessory: Accessory
     @ViewBuilder var status: Status
 
-    init(title: String, icon: Image, @ViewBuilder accessory: () -> Accessory = { EmptyView() },
+    init(title: String, icon: Image, caption: String? = nil, @ViewBuilder accessory: () -> Accessory = { EmptyView() },
          @ViewBuilder status: () -> Status) {
         self.title = title
         self.icon = icon
+        self.caption = caption
         self.accessory = accessory()
         self.status = status()
     }
@@ -224,6 +228,10 @@ private struct CardFrame<Accessory: View, Status: View>: View {
                 Text(title).font(.headline)
                 Spacer()
                 accessory
+            }
+            if let caption {
+                Text(caption).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             // A card without a button keeps the height of the ones with one.
             HStack(spacing: 5) { status }.controlSize(.small).frame(minHeight: 22)
