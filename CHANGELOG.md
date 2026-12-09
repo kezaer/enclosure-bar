@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3.4
 
-- The recording card's Turn Off button is now **Hide This Icon**, so it no longer reads as stopping the recording.
+- The recording card's Turn Off button is now **Hide This Icon**, so it no longer reads as stopping the recording. The card's buttons are smaller and sit together on the right.
 - Gemini CLI is now listed as **Antigravity CLI**, with its own icon. Its skill and MCP server go where Antigravity CLI reads them (`~/.gemini/config`), and an existing Gemini CLI install moves there on launch.
 
 ## 1.3.3
