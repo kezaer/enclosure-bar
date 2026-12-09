@@ -36,7 +36,7 @@ Open **Settings → Agents** or **Agents…** in the Enclosure Bar menu. With **
 | Claude Code | `.claude/skills/enclosure-bar/` | `.claude.json` |
 | Codex CLI | `.codex/skills/enclosure-bar/` | `.codex/config.toml` |
 | Cursor | `.cursor/skills/enclosure-bar/` | `.cursor/mcp.json` |
-| Gemini CLI | `.gemini/skills/enclosure-bar/` | `.gemini/settings.json` |
+| Antigravity CLI (formerly Gemini CLI) | `.gemini/config/skills/enclosure-bar/` | `.gemini/config/mcp_config.json` |
 | .agents | `.agents/skills/enclosure-bar/` | — |
 
 Each directory contains a versioned `SKILL.md`. When MCP is selected, the installer registers `enclosure-bar` with the executable inside the running app bundle and the argument `mcp`. It saves the previous config beside it as a private `.bak` before an edit. On launch, Enclosure Bar updates installed skills and repairs registered executable paths if the app moved. **Remove** removes the provider’s copy. An agent that also discovers the shared skill can still use that copy.

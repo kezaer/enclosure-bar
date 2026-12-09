@@ -2,7 +2,7 @@ import Foundation
 
 enum AgentSetupCLI {
     static let help = """
-    Usage: enclosure-bar agents status|install|uninstall [--providers claude,codex,cursor,gemini,agents] [--no-mcp] [--no-skill] [--json]
+    Usage: enclosure-bar agents status|install|uninstall [--providers claude,codex,cursor,antigravity,agents] [--no-mcp] [--no-skill] [--json]
     Status lists all providers. Install defaults to detected providers and .agents.
     Uninstall defaults to all providers. Use --no-mcp or --no-skill to manage one component.
     """
@@ -21,7 +21,7 @@ enum AgentSetupCLI {
             case "--providers":
                 guard let list = tokens.next() else { throw BarError("Missing provider list.") }
                 providers = try Set(list.components(separatedBy: ",").map { id in
-                    guard let provider = AgentProvider(rawValue: id == ".agents" ? "agents" : id) else {
+                    guard let provider = AgentProvider(argument: id) else {
                         throw BarError("Unknown provider '\(id)'.")
                     }
                     return provider

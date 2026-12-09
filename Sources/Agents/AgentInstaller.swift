@@ -2,15 +2,30 @@ import Foundation
 import Darwin
 
 enum AgentProvider: String, CaseIterable, Identifiable, Codable {
-    case claude, codex, cursor, gemini, agents
+    case claude, codex, cursor, antigravity, agents
     var id: Self { self }
+
+    /// Antigravity CLI was Gemini CLI, and the old name still selects it.
+    init?(argument: String) {
+        self.init(rawValue: argument == "gemini" ? "antigravity" : argument == ".agents" ? "agents" : argument)
+    }
+
+    /// The folder in the home directory that holds the agent's settings.
+    var folder: String { self == .antigravity ? ".gemini" : "." + rawValue }
+
+    /// The command that runs the agent.
+    var command: String { self == .antigravity ? "agy" : rawValue }
+
+    var skillPath: String {
+        (self == .antigravity ? ".gemini/config/skills" : folder + "/skills") + "/enclosure-bar/SKILL.md"
+    }
 
     var name: String {
         switch self {
         case .claude: "Claude Code CLI"
         case .codex: "Codex CLI"
         case .cursor: "Cursor CLI"
-        case .gemini: "Gemini CLI"
+        case .antigravity: "Antigravity CLI"
         case .agents: "Shared .agents folder"
         }
     }
@@ -20,7 +35,7 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .claude: ".claude.json"
         case .codex: ".codex/config.toml"
         case .cursor: ".cursor/mcp.json"
-        case .gemini: ".gemini/settings.json"
+        case .antigravity: ".gemini/config/mcp_config.json"
         case .agents: nil
         }
     }
@@ -66,10 +81,10 @@ struct AgentInstaller {
             var isDirectory: ObjCBool = false
             return fm.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
         }
-        if directory(home.appendingPathComponent("." + provider.rawValue)) { return true }
+        if directory(home.appendingPathComponent(provider.folder)) { return true }
         if provider == .cursor { return directory(applications.appendingPathComponent("Cursor.app")) }
         return searchPath.split(separator: ":").contains { dir in
-            fm.isExecutableFile(atPath: String(dir) + "/" + provider.rawValue)
+            fm.isExecutableFile(atPath: String(dir) + "/" + provider.command)
         }
     }
 
@@ -79,7 +94,7 @@ struct AgentInstaller {
     }
 
     func skillFile(_ provider: AgentProvider) -> URL {
-        home.appendingPathComponent(".\(provider.rawValue)/skills/enclosure-bar/SKILL.md")
+        home.appendingPathComponent(provider.skillPath)
     }
 
     private func skillVersion(_ file: URL) throws -> String? {
@@ -218,12 +233,36 @@ struct AgentInstaller {
     }
 
     func refreshInstalled() {
+        do { try moveGeminiInstall() }
+        catch { Diagnostics.log("Antigravity CLI move: \(error.localizedDescription)") }
         for provider in AgentProvider.allCases {
             do { try apply(.refresh, to: provider, mcp: false) }
             catch { Diagnostics.log("\(provider.name) skill update: \(error.localizedDescription)") }
             if provider.configPath != nil {
                 do { try apply(.refresh, to: provider, skill: false) }
                 catch { Diagnostics.log("\(provider.name) MCP update: \(error.localizedDescription)") }
+            }
+        }
+    }
+
+    /// Gemini CLI became Antigravity CLI, which reads its skills and MCP
+    /// servers from ~/.gemini/config. Moves what Enclosure Bar put in the old
+    /// places there, leaving anything that isn't Enclosure Bar's alone.
+    func moveGeminiInstall() throws {
+        let oldSkill = home.appendingPathComponent(".gemini/skills/enclosure-bar/SKILL.md")
+        let oldConfig = home.appendingPathComponent(".gemini/settings.json")
+        let hadSkill = (try? skillVersion(oldSkill)) != nil
+        let configData = try read(oldConfig)
+        let hadMCP = configData != nil && (try? configEdit(configData, provider: .antigravity, action: .inspect).command) != nil
+        guard hadSkill || hadMCP else { return }
+        try apply(.install, to: .antigravity, skill: hadSkill, mcp: hadMCP)
+        try withLock {
+            if hadSkill {
+                try fm.removeItem(at: oldSkill)
+                _ = rmdir(oldSkill.deletingLastPathComponent().path)
+            }
+            if hadMCP, let configData, let replacement = try configEdit(configData, provider: .antigravity, action: .remove).replacement {
+                try write(replacement, to: oldConfig)
             }
         }
     }

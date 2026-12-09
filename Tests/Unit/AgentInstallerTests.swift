@@ -24,7 +24,7 @@ func agentInstallerTests() {
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: bin.appendingPathComponent("codex").path)
         try fm.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
         expect(installer.detected(.claude) && installer.detected(.codex) && installer.detected(.cursor) &&
-               !installer.detected(.gemini) && installer.shouldOfferOnboarding, "detect user directories, PATH and Cursor.app")
+               !installer.detected(.antigravity) && installer.shouldOfferOnboarding, "detect user directories, PATH and Cursor.app")
         let json = #"{"owner":{"dark":true},"mcpServers":{"other":{"command":"abc","args":[]}}}"#
         let toml = "# keep exactly\nnote = '''\n[mcp_servers.enclosure-bar]\n'''\n[mcp_servers.other] # keep\ncommand = 'abc'\n"
         for p in AgentProvider.allCases {
@@ -49,7 +49,7 @@ func agentInstallerTests() {
             }
         }
         try installer.apply(.remove, to: .cursor, skill: true, mcp: false)
-        try installer.apply(.remove, to: .gemini, skill: false, mcp: true)
+        try installer.apply(.remove, to: .antigravity, skill: false, mcp: true)
         try installer.apply(.remove, to: .agents)
         installer.executable = home.appendingPathComponent("Moved/App/enclosure-bar")
         try write(bundled, installer.skillResource)
@@ -58,7 +58,7 @@ func agentInstallerTests() {
         expect((try? String(contentsOf: installer.skillFile(.claude), encoding: .utf8)) == bundled, "launch upgrades the skill")
         expect(installer.status(.codex).mcpCommand == installer.executable.path, "launch repairs moved executable")
         expect(installer.status(.cursor).skillVersion == nil && installer.status(.cursor).mcpCommand == installer.executable.path, "MCP-only stays MCP-only")
-        expect(installer.status(.gemini).mcpCommand == nil && (try? String(contentsOf: installer.skillFile(.gemini), encoding: .utf8)) == bundled, "skill-only stays skill-only")
+        expect(installer.status(.antigravity).mcpCommand == nil && (try? String(contentsOf: installer.skillFile(.antigravity), encoding: .utf8)) == bundled, "skill-only stays skill-only")
         expect(!installer.status(.agents).hasInstall, "refresh skips uninstalled skills")
         for p in AgentProvider.allCases {
             try installer.apply(.remove, to: p)
@@ -100,5 +100,18 @@ func agentInstallerTests() {
         try installer.installCommand()
         try installer.installCommand()
         expect(installer.installedCommand?.lastPathComponent == "enclosure-bar", "user-local CLI symlink")
+
+        // Gemini CLI installs move to where Antigravity CLI reads them.
+        let oldSkill = home.appendingPathComponent(".gemini/skills/enclosure-bar/SKILL.md")
+        let oldSettings = home.appendingPathComponent(".gemini/settings.json")
+        try write(bundled, oldSkill)
+        try write(#"{"theme":"dark","mcpServers":{"other":{"command":"abc"},"enclosure-bar":{"command":"/Old/enclosure-bar","args":["mcp"]}}}"#, oldSettings)
+        installer.refreshInstalled()
+        let moved = installer.status(.antigravity)
+        expect(moved.skillVersion != nil && moved.mcpCommand == installer.executable.path, "Gemini CLI install moves to Antigravity CLI")
+        expect(!fm.fileExists(atPath: oldSkill.path), "the old skill is removed")
+        let settings = try JSONSerialization.jsonObject(with: Data(contentsOf: oldSettings)) as? NSDictionary
+        expect(settings == ["theme": "dark", "mcpServers": ["other": ["command": "abc"]]], "the old settings keep everything else")
+        expect(AgentProvider(argument: "gemini") == .antigravity, "the gemini provider name still works")
     } catch { expect(false, "installer fixture failed: \(error)") }
 }

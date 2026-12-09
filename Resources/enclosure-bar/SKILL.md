@@ -15,7 +15,7 @@ Run `enclosure-bar ctl status --json` first, or call `get_status` if MCP is conn
 - Use connected Enclosure Bar MCP tools when available. Otherwise locate the CLI with `command -v enclosure-bar`, then try `/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar`.
 - If the app is missing, ask before running `brew install --cask kezaer/tap/enclosure-bar`. Verify installation with a successful `ctl status`.
 - For missing permissions, direct the user to **System Settings → Privacy & Security → Accessibility** for menu bar control, or **Screen & System Audio Recording** under Privacy & Security for icon previews. Have them enable **Enclosure Bar**, then recheck status. Never grant or bypass permissions yourself.
-- MCP is optional. If the user wants it, ask before editing client setup. Inspect `enclosure-bar agents status --json` and the client's existing MCP entries. Leave an existing entry alone. For a client without one, run e.g. `enclosure-bar agents install --providers codex` (use `claude`, `cursor`, or `gemini` as appropriate). Open a new client session for the tools. Use the CLI in the meantime.
+- MCP is optional. If the user wants it, ask before editing client setup. Inspect `enclosure-bar agents status --json` and the client's existing MCP entries. Leave an existing entry alone. For a client without one, run e.g. `enclosure-bar agents install --providers codex` (use `claude`, `cursor`, or `antigravity` as appropriate). Open a new client session for the tools. Use the CLI in the meantime.
 
 ## Output contract
 
