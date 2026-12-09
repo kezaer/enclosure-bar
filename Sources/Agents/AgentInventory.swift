@@ -92,6 +92,12 @@ struct AgentSession: Codable {
     var originalModes: [String: Int] = [:]
     var ownsOverflow = false
     var restoring = false
+    /// macOS hides apps outside /Applications while the allow-list is active,
+    /// whatever it allows. A session keeping such an app visible (a fresh test
+    /// build, say) lifts the allow-list and hides apps with their System
+    /// Settings switches instead. Optional so older journals still load.
+    var usesSwitches: Bool?
+    var hidesWithSwitches: Bool { usesSwitches == true }
 
     func requiresRestore(now: Date, relaunched: Bool) -> Bool { relaunched || restoring || expires <= now }
 

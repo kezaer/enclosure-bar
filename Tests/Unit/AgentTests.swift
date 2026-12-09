@@ -42,12 +42,16 @@ func agentTests() async {
             AgentItem(id: g.id + "|" + key, group: g, name: g.name, element: element, frame: nil)
         }
         let inventory = AgentInventory(rows: [row(a, "one"), row(a, "two"), row(b, "only")], order: [])
+        let where_: [String: Bool] = ["app.installed": false, "app.build": true]
+        expect(!AgentControl.needsSwitches(["app.installed", "com.apple.Safari"], isOutside: { where_[$0] }), "apps in /Applications keep the allow-list")
+        expect(AgentControl.needsSwitches(["app.installed", "app.build"], isOutside: { where_[$0] }), "a build outside /Applications needs switches")
+        expect(AgentControl.needsSwitches(["app.unknown"], isOutside: { where_[$0] }), "an app macOS doesn't know yet is treated as a fresh build")
         expect(inventory.matches("test.a").count == 2 && inventory.matches("test.a|one").count == 1, "resolve item and bundle selectors")
         UserDefaults.standard.register(defaults: ["ClearedCutOffSnapshots": true])
         let service = FakeVisibility()
         let runtime = RuntimeVisibility(service: service, bundleURL: URL(fileURLWithPath: "/Applications/Test.app"))
         let enclosure = Enclosure(runtime: runtime)
-        let control = AgentControl(enclosure, journal: journal) { _, _, _ in inventory }
+        let control = AgentControl(enclosure, journal: journal, inventoryReader: { _, _, _ in inventory }, locate: { _ in false })
         let owner = UUID()
         try await runtime.setExcluded([a.id])
         let appliesBefore = service.assertions.count
@@ -87,7 +91,7 @@ func agentTests() async {
         _ = try await control.end()
         if let snapshot {
             try journal.save(snapshot)
-            let recovered = AgentControl(enclosure, journal: journal) { _, _, _ in inventory }
+            let recovered = AgentControl(enclosure, journal: journal, inventoryReader: { _, _, _ in inventory }, locate: { _ in false })
             try await recovered.recover()
             expect(recovered.session == nil && !FileManager.default.fileExists(atPath: journal.url.path), "relaunch restores a journal even before TTL")
         }

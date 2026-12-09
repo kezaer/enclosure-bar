@@ -58,7 +58,7 @@ Open a new agent session to pick up the skill and MCP tools. **Allow agents to c
 
 1. Run `enclosure-bar ctl status --json` or call `get_status`. Check the app version, Accessibility and Screen Recording permissions, and active session. Leave another owner's session alone.
 2. Run `ctl test-begin --hide all --show com.example.myapp` with the real bundle ID. Save the returned `session_id`, arrange cleanup immediately, and check `unapplied`.
-3. Launch the test build from `/Applications`. Run `ctl wait_for_item --bundle-id com.example.myapp` and click the center of the returned frame in Quartz screen points. Run your assertions.
+3. Launch the test build from wherever it was built. Run `ctl wait_for_item --bundle-id com.example.myapp` and click the center of the returned frame in Quartz screen points. Run your assertions.
 4. In a shell exit trap or a finally block, run `ctl test-end --session-id "$id"` with the ID from step 2. Inspect `unrestored`. If `active` is true, recheck status and retry for that session.
 
 The [bundled skill](Resources/enclosure-bar/SKILL.md) includes the shell example and a CLI-to-MCP command map. Successful `ctl` calls print an operation-specific JSON object and exit 0. Errors print a diagnostic on stderr and exit 1.
@@ -74,7 +74,7 @@ The [bundled skill](Resources/enclosure-bar/SKILL.md) includes the shell example
 | `save_preset`, `apply_preset`, `delete_preset` | Each takes `{"name":"smoke-test"}`. Saving replaces the named preset. Applying uses the current session or starts one with the default TTL and macOS policy. |
 | `list_presets` | No arguments. Returns saved names. |
 
-Only one session can run at a time. A second begin fails unless `replace` is true. Sessions normally survive client disconnects. The app journals the original state before changing it and restores it on expiry or relaunch. Temporary choices leave your saved Enclosure Bar settings intact. macOS can hide apps running outside `/Applications` whenever an allow-list is active, including development builds. A test that needs both hiding and a reachable icon should launch its app from `/Applications`.
+Only one session can run at a time. A second begin fails unless `replace` is true. Sessions normally survive client disconnects. The app journals the original state before changing it and restores it on expiry or relaunch. Temporary choices leave your saved Enclosure Bar settings intact. macOS hides apps running outside `/Applications` whenever an allow-list is active, including development builds. So when `keep_visible` names such an app, or one macOS doesn't know yet, the session lifts the allow-list and hides other apps with their System Settings switches instead; the result's `hides_with` says which. This takes a few seconds, and `new_items: "hide"` isn't available then. If the kept app launches from outside `/Applications` during an allow-list session, the session switches over.
 
 Run `ctl --help` for the full input schemas. With `ctl test-begin --end-on-disconnect`, the command prints the session and holds it until stdin closes or the process exits. Both clients connect to the same-user socket at `~/Library/Application Support/Enclosure Bar/control.sock` and can launch Enclosure Bar on demand.
 

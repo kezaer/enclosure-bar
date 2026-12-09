@@ -29,7 +29,7 @@ Use the installed test build's real path and bundle ID. Run the entire test in o
 set -eu
 bar=$(command -v enclosure-bar || echo /Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar)
 "$bar" ctl --help | jq -e 'any(.commands[]; .name == "end_test_session" and .inputSchema.properties.session_id != null)' >/dev/null
-app=/Applications/MyApp.app
+app=/path/to/MyApp.app
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")
 begin=
 cleanup() {
@@ -71,4 +71,4 @@ open "$app"
 - Always end a session you start. Never end or replace another owner's session.
 - Limit clicks and moves to the app under test. Leave the user's apps running. Change Enclosure Bar preferences or presets only when asked.
 - Enable `include_macos` for a test session only when it needs a macOS item. Changing those items is slow and touches System Settings.
-- macOS can hide builds outside `/Applications` while Enclosure Bar is hiding apps. Install the test build in `/Applications` and launch that copy.
+- Test builds can run from anywhere, such as Xcode's DerivedData. When `--show` names an app outside `/Applications`, or one macOS doesn't know yet, the session hides other apps with their System Settings switches (`hides_with` is `system_settings_switches`). That takes a few seconds and `new_items: hide` isn't available. Outside a session, macOS hides menu bar apps running from outside `/Applications` while Enclosure Bar hides apps.

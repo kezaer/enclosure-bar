@@ -5,6 +5,7 @@ final class AgentControl {
     private let enclosure: Enclosure
     private let journal: AgentJournal
     private let inventoryReader: ([Group], [Group], String?) async throws -> AgentInventory
+    private let locate: (String) -> Bool?
     private(set) var session: AgentSession?
     private var expiry: Task<Void, Never>?
     private var refreshPending = false
@@ -14,8 +15,10 @@ final class AgentControl {
     private var presetsURL: URL { journal.url.deletingLastPathComponent().appendingPathComponent("presets.json") }
 
     init(_ enclosure: Enclosure, journal: AgentJournal = AgentJournal(),
-         inventoryReader: @escaping ([Group], [Group], String?) async throws -> AgentInventory = AgentInventory.read) {
+         inventoryReader: @escaping ([Group], [Group], String?) async throws -> AgentInventory = AgentInventory.read,
+         locate: @escaping (String) -> Bool? = AgentControl.location) {
         self.enclosure = enclosure
+        self.locate = locate
         self.journal = journal
         self.inventoryReader = inventoryReader
     }
@@ -68,7 +71,8 @@ final class AgentControl {
 
     private func hidden(_ row: AgentItem) -> Bool {
         if let key = Kilobat.key(for: row.group) { return !Kilobat.isOn(key) }
-        if row.kind == "app" && (row.group.hiding == .allowList || !enclosure.groups.contains(where: { $0.id == row.group.id })) {
+        if row.kind == "app", session?.hidesWithSwitches != true,
+           row.group.hiding == .allowList || !enclosure.groups.contains(where: { $0.id == row.group.id }) {
             if runtime.isActive, let app = NSRunningApplication.runningApplications(withBundleIdentifier: row.bundleID).first,
                RuntimeVisibility.isOutsideAllowList(app) { return true }
             return !runtime.isSuspended && runtime.excluded.contains(row.bundleID)
@@ -180,6 +184,13 @@ final class AgentControl {
             }
         }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let switchMode = Self.needsSwitches(future, isOutside: locate)
+        if switchMode {
+            // The allow-list lifts, so apps the user hides need their switch too.
+            for id in runtime.excluded where changes[id] == nil && running.contains(id) && !inventory.matches(id).isEmpty {
+                changes[id] = false
+            }
+        }
         let initialOwners = Set(inventory.rows.filter { $0.element != nil || running.contains($0.bundleID) }.map(\.bundleID))
         let descriptors = Dictionary(grouping: inventory.rows, by: { $0.group.id }).values.map { rows -> Group in
             var g = Self.descriptor(rows[0].group)
@@ -198,7 +209,8 @@ final class AgentControl {
                                    paused: Preferences.shared.isPaused, order: inventory.order, includeMacOS: includeMac,
                                    hideNew: args["new_items"] as? String == "hide", initialVisibility: initialVisibility, initialOwners: initialOwners,
                                    disconnectOwner: args["end_on_disconnect"] as? Bool == true ? owner : nil, futureVisible: future,
-                                   excludedDuringTest: runtime.isSuspended ? [] : runtime.excluded, known: descriptors)
+                                   excludedDuringTest: runtime.isSuspended ? [] : runtime.excluded, known: descriptors,
+                                   usesSwitches: switchMode ? true : nil)
         // An unlaunched app follows new_items when it finally offers an icon,
         // unless the user already hides it: that choice stays in the allow-list.
         for row in rows where !initialOwners.contains(row.bundleID) && changes[row.group.id] == false && args["hide"] as? [String] == nil && args["preset"] == nil {
@@ -210,8 +222,13 @@ final class AgentControl {
         do {
             // Replace a suspended capture rule without briefly reactivating the old exclusions.
             if runtime.isSuspended { try await runtime.setExcluded([]); try await runtime.setSuspended(false) }
+            if switchMode {
+                Diagnostics.log("Agent session: \(future.sorted()) runs outside /Applications; hiding with System Settings switches")
+                try await runtime.setSuspended(true)
+            }
             var result = try await apply(changes, inventory: inventory, skipMacOS: args["preset"] != nil)
             result["keep_visible"] = future.sorted()
+            result["hides_with"] = switchMode ? "system_settings_switches" : "allow_list"
             return result
         } catch {
             _ = try await end()
@@ -225,7 +242,24 @@ final class AgentControl {
         return g
     }
 
+    /// Whether an app to keep visible runs, or will run, from outside
+    /// /Applications. An ID macOS doesn't know yet is most likely a fresh build.
+    nonisolated static func needsSwitches(_ ids: Set<String>, isOutside: (String) -> Bool? = location) -> Bool {
+        ids.contains { !$0.hasPrefix("com.apple.") && isOutside($0) != false }
+    }
+
+    /// nil when macOS knows no copy of the app.
+    nonisolated static func location(_ id: String) -> Bool? {
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+            return RuntimeVisibility.isOutsideAllowList(app)
+        }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        let path = url.resolvingSymlinksInPath().path
+        return !RuntimeVisibility.isInApplicationsFolder(url) && !path.hasPrefix("/System/")
+    }
+
     private func updateRule(_ s: AgentSession) async throws {
+        guard !s.hidesWithSwitches else { return }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let policy = s.runtimePolicy(running: running, own: own)
         try await runtime.setExcluded(policy.excluded, allowing: s.futureVisible, only: policy.only)
@@ -239,9 +273,35 @@ final class AgentControl {
             await enclosure.gate.run {
                 refreshPending = false
                 guard let s = session, s.id == id, !s.restoring else { return }
-                do { try await updateRule(s) } catch { Diagnostics.log("Agent allow-list refresh: \(error.localizedDescription)") }
+                do {
+                    if !s.hidesWithSwitches, Self.needsSwitches(s.futureVisible, isOutside: { id in
+                        NSRunningApplication.runningApplications(withBundleIdentifier: id).first.map(RuntimeVisibility.isOutsideAllowList) ?? false
+                    }) {
+                        try await switchToSwitches()
+                    } else {
+                        try await updateRule(s)
+                    }
+                } catch { Diagnostics.log("Agent allow-list refresh: \(error.localizedDescription)") }
             }
         }
+    }
+
+    /// An app to keep visible launched from outside /Applications mid-session:
+    /// hide what the allow-list hid with switches, then lift it.
+    private func switchToSwitches() async throws {
+        guard var s = session, !s.hidesWithSwitches else { return }
+        Diagnostics.log("Agent session: an app to keep visible runs outside /Applications; switching to System Settings switches")
+        let inventory = try await readInventory()
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        var changes = [String: Bool]()
+        for row in inventory.rows where row.kind == "app" && !row.group.isKilobat && hidden(row) && running.contains(row.bundleID) {
+            changes[row.group.id] = false
+        }
+        s.usesSwitches = true
+        try persist(s)
+        try await runtime.setSuspended(true)
+        let result = try await apply(changes, inventory: inventory)
+        if let failed = result["unapplied"] as? [String], !failed.isEmpty { Diagnostics.log("Agent session switch-over: \(failed)") }
     }
 
     private func apply(_ changes: [String: Bool], inventory: AgentInventory, skipMacOS: Bool = false) async throws -> JSONObject {
@@ -258,7 +318,8 @@ final class AgentControl {
                 continue
             }
             if !s.known.contains(where: { $0.id == id }) { s.known.append(Self.descriptor(row.group)) }
-            if row.kind == "app" && !row.group.isKilobat && !(enclosure.groups.contains(where: { $0.id == id && $0.hiding == .systemSwitch })) {
+            if row.kind == "app" && !row.group.isKilobat && !s.hidesWithSwitches
+                && !(enclosure.groups.contains(where: { $0.id == id && $0.hiding == .systemSwitch })) {
                 if shown {
                     s.excludedDuringTest.remove(id)
                     s.futureVisible.insert(id)
@@ -297,6 +358,9 @@ final class AgentControl {
             if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first, RuntimeVisibility.isOutsideAllowList(app) {
                 failed.append("\(id): macOS hides apps outside /Applications while the allow-list is active.")
             }
+        }
+        if s.hidesWithSwitches && s.hideNew {
+            failed.append("new_items hide isn't available while an app outside /Applications is kept visible; new apps stay visible.")
         }
         result["unapplied"] = failed
         return result
