@@ -182,6 +182,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         button.imagePosition = .imageOnly
 
         settingsItem.target = self
+        // macOS adds a gear to a Settings item; no other item here has an icon.
+        settingsItem.preferredImageVisibility = .hidden
         menu.addItem(settingsItem)
         menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         iconItem.target = self
