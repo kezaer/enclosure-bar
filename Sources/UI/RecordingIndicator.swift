@@ -197,7 +197,7 @@ private struct RecordingCard: View {
     let turnOff: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: camera ? "video.fill" : "mic.fill")
                     .font(.system(size: 17, weight: .semibold))
@@ -211,10 +211,11 @@ private struct RecordingCard: View {
             }
             // Small buttons set their labels at 11 pt, the size of the detail
             // line, so they stay below the title in weight.
-            HStack {
+            // Right-aligned like a dialog's buttons, the main one last.
+            HStack(spacing: 8) {
+                Spacer()
                 Button("Hide This Icon", action: turnOff)
                     .help("Recording continues. Enclosure Bar stops showing this icon; turn it on again in Settings.")
-                Spacer()
                 if let showTitle { Button(showTitle, action: show).keyboardShortcut(.defaultAction) }
             }
             .controlSize(.small)
