@@ -301,17 +301,18 @@ enum Mouse {
         event.post(tap: .cghidEventTap)
     }
 
-    /// A right-click at `point`, as a person would make one, then the pointer
-    /// goes back where it was. Status items open their context menu on the
-    /// press, so the menu stays open after the pointer moves away.
-    static func rightClick(at point: CGPoint) {
+    /// A click at `point`, as a person would make one, then the pointer goes
+    /// back where it was. Status items open their menus on the press, so a
+    /// menu stays open after the pointer moves away.
+    static func click(at point: CGPoint, button: CGMouseButton) {
         let pointer = CGEvent(source: nil)
-        let number = Int64(CGEventSource.counterForEventType(.combinedSessionState, eventType: .rightMouseDown)) + 1
+        let (down, up): (CGEventType, CGEventType) = button == .right ? (.rightMouseDown, .rightMouseUp) : (.leftMouseDown, .leftMouseUp)
+        let number = Int64(CGEventSource.counterForEventType(.combinedSessionState, eventType: down)) + 1
         post(.mouseMoved, at: point, flags: [])
         Thread.sleep(forTimeInterval: 0.015)
-        post(.rightMouseDown, at: point, flags: [], number: number, button: .right)
+        post(down, at: point, flags: [], number: number, button: button)
         Thread.sleep(forTimeInterval: 0.04)
-        post(.rightMouseUp, at: point, flags: [], number: number, button: .right)
+        post(up, at: point, flags: [], number: number, button: button)
         guard let pointer else { return }
         CGWarpMouseCursorPosition(pointer.location)
         CGAssociateMouseAndMouseCursorPosition(1)

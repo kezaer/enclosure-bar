@@ -579,7 +579,7 @@ final class Enclosure {
                 let owners = owners(of: item, in: group)
                 waitForClick(on: item, owners: owners, previous: await Self.windows(of: owners))
             } else {
-                try await press(item, of: group, clickedAt: clickedAt)
+                try await press(item, at: placement.rect, of: group, clickedAt: clickedAt)
             }
         } catch {
             try await endReveal()
@@ -708,19 +708,17 @@ final class Enclosure {
     }
 
     /// There is no accessibility action for a status item's right-click, so
-    /// the pointer clicks it and returns to where it was.
+    /// the pointer clicks it and returns to where it was. An app without a
+    /// context menu (Kilobat) can flash one and close it at once; its menu then
+    /// opens with a left click instead.
     private func rightClick(_ item: Item, at rect: CGRect, of group: Group) async throws {
         let owners = owners(of: item, in: group)
         let previous = await Self.windows(of: owners)
-        let point = CGPoint(x: rect.midX, y: rect.midY)
-        await Task.detached(priority: .userInitiated) { Mouse.rightClick(at: point) }.value
-        var opened = await Self.windows(of: owners).subtracting(previous)
-        for _ in 0..<8 where opened.isEmpty {
-            try await Task.sleep(for: .milliseconds(40))
-            opened = await Self.windows(of: owners).subtracting(previous)
-        }
-        if !opened.isEmpty {
+        if let opened = await click(at: rect, button: .right, owners: owners, previous: previous) {
             Diagnostics.log("Open \(group.id): right-click opened it")
+            watchUntilClosed(owners: owners, previous: previous, opened: opened)
+        } else if let opened = await click(at: rect, button: .left, owners: owners, previous: previous) {
+            Diagnostics.log("Open \(group.id): right-click opened nothing that stayed; a click opened it")
             watchUntilClosed(owners: owners, previous: previous, opened: opened)
         } else {
             Diagnostics.log("Open \(group.id): right-click opened nothing; left shown for a click")
@@ -728,7 +726,25 @@ final class Enclosure {
         }
     }
 
-    private func press(_ item: Item, of group: Group, clickedAt: TimeInterval) async throws {
+    /// Clicks the item and returns the owners' new windows if one opened and is
+    /// still open a moment later.
+    private func click(at rect: CGRect, button: CGMouseButton, owners: Set<pid_t>, previous: Set<UInt32>) async -> Set<UInt32>? {
+        let point = CGPoint(x: rect.midX, y: rect.midY)
+        await Task.detached(priority: .userInitiated) { Mouse.click(at: point, button: button) }.value
+        var opened = Set<UInt32>()
+        for _ in 0..<8 where opened.isEmpty {
+            try? await Task.sleep(for: .milliseconds(40))
+            opened = await Self.windows(of: owners).subtracting(previous)
+        }
+        guard !opened.isEmpty else { return nil }
+        try? await Task.sleep(for: .milliseconds(150))
+        let still = await Self.windows(of: owners).subtracting(previous)
+        return still.isEmpty ? nil : still
+    }
+
+    /// AXPress first: it leaves the pointer alone. Some apps (Kilobat) ignore
+    /// it, so a real click follows when nothing opened.
+    private func press(_ item: Item, at rect: CGRect?, of group: Group, clickedAt: TimeInterval) async throws {
         let owners = owners(of: item, in: group)
         let previous = await Self.windows(of: owners)
         _ = await startAppearanceTrace(group: group, owners: owners, clickedAt: clickedAt, baseline: previous)
@@ -736,15 +752,17 @@ final class Enclosure {
         let outcome = await Task.detached(priority: .userInitiated) { AX.press(item.element) }.value
         // Native tracking menus can hold the AX reply until they close.
         var opened = await Self.windows(of: owners).subtracting(previous)
-        if outcome == .success {
-            for _ in 0..<5 where opened.isEmpty {
-                try await Task.sleep(for: .milliseconds(50))
-                opened = await Self.windows(of: owners).subtracting(previous)
-            }
+        // A menu can still appear after a timed-out reply; a click then would close it.
+        for _ in 0..<(outcome == .success ? 5 : 6) where opened.isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+            opened = await Self.windows(of: owners).subtracting(previous)
         }
         if !opened.isEmpty {
             Diagnostics.log("Open \(group.id): AXPress opened it (\(outcome.rawValue))")
             watchUntilClosed(owners: owners, previous: previous, opened: opened)
+        } else if let rect, let clicked = await click(at: rect, button: .left, owners: owners, previous: previous) {
+            Diagnostics.log("Open \(group.id): AXPress opened nothing (\(outcome.rawValue)); a click opened it")
+            watchUntilClosed(owners: owners, previous: previous, opened: clicked)
         } else {
             Diagnostics.log("Open \(group.id): AXPress opened nothing (\(outcome.rawValue)); left shown for a click")
             waitForClick(on: item, owners: owners, previous: previous)

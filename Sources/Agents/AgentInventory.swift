@@ -49,6 +49,9 @@ struct AgentInventory {
         var rows = [AgentItem]()
         for g in groups.values {
             let items = (live[g.ownerID]?.items ?? []).filter { item in
+                // The recording indicator waits in the bar at zero width.
+                if g.id == Bundle.main.bundleIdentifier, item.label == RecordingIndicator.label,
+                   AX.frame(item.element).width < 4 { return false }
                 guard let key = Kilobat.key(for: g) else { return true }
                 return Kilobat.key(for: item) == key
             }
