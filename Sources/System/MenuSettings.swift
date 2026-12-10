@@ -161,17 +161,52 @@ enum MenuSettings {
         return index
     }
 
-    @MainActor private static func checkForVisibleWindow() async throws {
-        guard let app, !app.isHidden else { return }
+    /// The pane the user had open before Enclosure Bar switched System
+    /// Settings to Menu Bar, to go back to once it's done.
+    @MainActor private static var returnTitle: String?
+
+    /// The title of the System Settings window the user can see, if any.
+    @MainActor private static func visibleWindowTitle() async -> String? {
+        guard let app, !app.isHidden else { return nil }
         let pid = app.processIdentifier
-        let visible = await Task.detached {
+        return await Task.detached {
             let root = AXUIElementCreateApplication(pid)
-            guard let list = AX.attribute(root, "AXWindows") as? [AXUIElement] else { return true }
-            return list.contains { AX.attribute($0, "AXMinimized") as? Bool != true }
+            guard let list = AX.attribute(root, "AXWindows") as? [AXUIElement] else { return "" }
+            return list.first { AX.attribute($0, "AXMinimized") as? Bool != true }.map { AX.string($0, "AXTitle") }
         }.value
-        if visible {
-            throw BarError("Open Menu Bar in System Settings to let Enclosure Bar read its switches.")
-        }
+    }
+
+    /// Showing System Settings while Enclosure Bar reads the pane means the
+    /// user brought it forward meanwhile: leave it to them.
+    @MainActor private static func checkForVisibleWindow() async throws {
+        guard returnTitle == nil, await visibleWindowTitle() != nil else { return }
+        throw BarError("Open Menu Bar in System Settings to let Enclosure Bar read its switches.")
+    }
+
+    /// Goes back to the pane the user had open, once Enclosure Bar no longer
+    /// needs Menu Bar. Leaves System Settings alone if the user moved on.
+    @MainActor static func returnToPreviousPane() async {
+        guard let title = returnTitle else { return }
+        returnTitle = nil
+        lastIndex = nil
+        guard let pid = app?.processIdentifier else { return }
+        let back = await Task.detached { () -> String? in
+            let root = AXUIElementCreateApplication(pid)
+            guard let window = (AX.attribute(root, "AXWindows") as? [AXUIElement])?.first,
+                  read() != nil, AX.string(window, "AXTitle") != title else { return nil }
+            func button(in element: AXUIElement, depth: Int) -> AXUIElement? {
+                if AX.role(element) == "AXButton", AX.string(element, "AXIdentifier") == "chevron.backward" { return element }
+                guard depth < 6 else { return nil }
+                for child in AX.attribute(element, "AXChildren") as? [AXUIElement] ?? [] {
+                    if let found = button(in: child, depth: depth + 1) { return found }
+                }
+                return nil
+            }
+            guard let go = button(in: window, depth: 0) else { return "no Go Back button" }
+            AXUIElementPerformAction(go, kAXPressAction as CFString)
+            return "went back to \(title)"
+        }.value
+        if let back { Diagnostics.log("System Settings: \(back)") }
     }
 
     @MainActor private static func readPane() async throws -> SettingIndex {
@@ -183,7 +218,8 @@ enum MenuSettings {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         config.hides = app?.isHidden ?? true
-        try await checkForVisibleWindow()
+        // The user's open pane comes back once the switch is set again.
+        if returnTitle == nil, let title = await visibleWindowTitle() { returnTitle = title }
         _ = try await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
         // System Settings can be slow or busy (for example while the user grants a
         // permission in it, or on a new Mac still indexing): click its sidebar

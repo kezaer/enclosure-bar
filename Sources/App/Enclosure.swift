@@ -859,6 +859,8 @@ final class Enclosure {
         defer { if collapse { Overflow.collapse() } }
         guard let group = revealed else { return }
         revealed = nil
-        try await hide(group, in: try await switchesIfNeeded(for: [group]))
+        do { try await hide(group, in: try await switchesIfNeeded(for: [group])) }
+        catch { await MenuSettings.returnToPreviousPane(); throw error }
+        await MenuSettings.returnToPreviousPane()
     }
 }
