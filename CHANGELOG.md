@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.7
+
+- Agents: new `click_item` command (`enclosure-bar ctl click_item --bundle-id …` and the MCP tool). Inside a test session it clicks an app's status item once, showing it first if it is hidden or in overflow, and returns the item's frame. It refuses apps with several status items. The agent skill now uses it.
+
 ## 1.3.6
 
 - Agents: ending a test session no longer reports Enclosure Bar's own icon as "original slot unavailable" when you have hidden that icon, and `list_items` reports it as hidden rather than visible. During a session the icon still appears as a test tube, then hides again.
