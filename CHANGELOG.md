@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.5
 
 - Opening a hidden macOS item, such as Wi‑Fi, works while System Settings shows another page. Enclosure Bar switches it to Menu Bar to flip the item's switch, then goes back to your page. Before, it stopped with "Open Menu Bar in System Settings to let Enclosure Bar read its switches."
 
