@@ -70,6 +70,12 @@ final class AgentControl {
     }
 
     private func hidden(_ row: AgentItem) -> Bool {
+        // The owner can hide Enclosure Bar's own icon in its settings. A test
+        // session shows it as a test tube, and hides it again afterwards.
+        if row.kind == "enclosure" {
+            let indicator = row.element.map { AX.string($0, "AXDescription") == RecordingIndicator.label } ?? false
+            return !indicator && session == nil && !Preferences.shared.showsStatusIcon
+        }
         if let key = Kilobat.key(for: row.group) { return !Kilobat.isOn(key) }
         if row.kind == "app", session?.hidesWithSwitches != true,
            row.group.hiding == .allowList || !enclosure.groups.contains(where: { $0.id == row.group.id }) {
@@ -445,7 +451,8 @@ final class AgentControl {
         Inventory.invalidate()
         if failed.isEmpty {
             // Menubar extras publish their old frames briefly after an assertion lifts.
-            do { failed = try await Self.restoreOrder(s.order) }
+            // Enclosure Bar places and shows its own items itself.
+            do { failed = try await Self.restoreOrder(s.order.filter { $0 != own }) }
             catch { failed.append("Order: \(error.localizedDescription)") }
             // An app which quit may never return. Release the session and report
             // any physical order differences once all durable settings are back.
@@ -473,7 +480,8 @@ final class AgentControl {
         guard !original.isEmpty else { return [] }
         func current() throws -> [String] {
             guard let bar = try Inventory.bars(includeOwn: true).first else { throw BarError("Menu bar unavailable.") }
-            return MenuBarOrder.slots(in: bar.groups).map(\.id)
+            let own = Bundle.main.bundleIdentifier
+            return MenuBarOrder.slots(in: bar.groups).map(\.id).filter { $0 != own }
         }
         guard Set(original).count == original.count else { return ["Cannot identify duplicate original slots for order restoration."] }
         try await Task.sleep(for: .milliseconds(150))
