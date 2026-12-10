@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Opening a hidden macOS item, such as Wi‑Fi, works while System Settings shows another page. Enclosure Bar switches it to Menu Bar to flip the item's switch, then goes back to your page. Before, it stopped with "Open Menu Bar in System Settings to let Enclosure Bar read its switches."
+
 ## 1.3.4
 
 - The recording card's Turn Off button is now **Hide This Icon**, so it no longer reads as stopping the recording. The card's buttons are smaller and sit together on the right.
