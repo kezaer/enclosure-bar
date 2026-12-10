@@ -203,6 +203,12 @@ enum MenuSettings {
 
     @MainActor private static func busy() { returnTask?.cancel() }
 
+    /// Goes back right away, for quitting.
+    @MainActor static func returnNow() async {
+        returnTask?.cancel()
+        await returnToPreviousPane()
+    }
+
     /// Goes back to the pane the user had open, once Enclosure Bar no longer
     /// needs Menu Bar. Leaves System Settings alone if the user moved on.
     @MainActor private static func returnToPreviousPane() async {

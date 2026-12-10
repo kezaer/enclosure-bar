@@ -609,6 +609,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     guard agents.session == nil else { throw BarError("Session restoration is pending: \(result)") }
                 }
                 try await enclosure.restoreAll()
+                await MenuSettings.returnNow()
                 sender.reply(toApplicationShouldTerminate: true)
             } catch {
                 present(error)
