@@ -156,6 +156,8 @@ enum MenuSettings {
             }.value
             if valid { return lastIndex }
         }
+        busy()
+        defer { scheduleReturn() }
         let index = try await readPane()
         lastIndex = index
         return index
@@ -183,9 +185,27 @@ enum MenuSettings {
         throw BarError("Open Menu Bar in System Settings to let Enclosure Bar read its switches.")
     }
 
+    /// True while a shown item needs its switch turned off again later.
+    @MainActor static var holdsPane = false
+    @MainActor private static var returnTask: Task<Void, Never>?
+
+    /// Goes back to the user's pane two seconds after Enclosure Bar last used
+    /// Menu Bar, unless an item shown for its menu still needs the pane.
+    @MainActor static func scheduleReturn() {
+        returnTask?.cancel()
+        guard returnTitle != nil else { return }
+        returnTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, !holdsPane else { return }
+            await returnToPreviousPane()
+        }
+    }
+
+    @MainActor private static func busy() { returnTask?.cancel() }
+
     /// Goes back to the pane the user had open, once Enclosure Bar no longer
     /// needs Menu Bar. Leaves System Settings alone if the user moved on.
-    @MainActor static func returnToPreviousPane() async {
+    @MainActor private static func returnToPreviousPane() async {
         guard let title = returnTitle else { return }
         returnTitle = nil
         lastIndex = nil
@@ -263,6 +283,8 @@ enum MenuSettings {
 
     static func set(_ box: AXUIElement, on: Bool) async throws {
         guard try isOn(box) != on else { return }
+        await busy()
+        defer { Task { @MainActor in scheduleReturn() } }
         // A busy System Settings, such as right after it opens, answers after the
         // messaging timeout: the press still lands, so wait for the switch to move.
         let result = AX.press(box)
@@ -294,6 +316,8 @@ enum MenuSettings {
     @discardableResult
     static func setShowMode(_ popup: AXUIElement, _ mode: ShowMode,
                             beforeTemporaryChange: (() async -> Void)? = nil) async throws -> Bool {
+        await busy()
+        defer { Task { @MainActor in scheduleReturn() } }
         let before = AX.string(popup, "AXValue")
         enum Selection { case unchanged, pressed(AXError) }
         let selection = await withModeMenu(popup) { items -> Selection? in

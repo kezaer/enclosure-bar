@@ -557,6 +557,7 @@ final class Enclosure {
         let index = try await switchesIfNeeded(for: [group])
         if group.hiding == .systemSwitch { Diagnostics.log("Open \(group.id): System Settings read in \(Self.elapsed(since: loading))") }
         revealed = group
+        if group.hiding == .systemSwitch { MenuSettings.holdsPane = true }
         do {
             let item = try await reveal(group, glyph: glyph, in: index)
             let overflowKey = group.id + "|" + glyph.itemID
@@ -859,8 +860,7 @@ final class Enclosure {
         defer { if collapse { Overflow.collapse() } }
         guard let group = revealed else { return }
         revealed = nil
-        do { try await hide(group, in: try await switchesIfNeeded(for: [group])) }
-        catch { await MenuSettings.returnToPreviousPane(); throw error }
-        await MenuSettings.returnToPreviousPane()
+        defer { if group.hiding == .systemSwitch { MenuSettings.holdsPane = false; MenuSettings.scheduleReturn() } }
+        try await hide(group, in: try await switchesIfNeeded(for: [group]))
     }
 }
