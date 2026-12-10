@@ -516,7 +516,8 @@ final class AgentControl {
             if let expected = args["session_id"] as? String, UUID(uuidString: expected) != session.id {
                 throw BarError("A different test session is active.")
             }
-            let items = try await readInventory(owner: bundle).rows.filter { $0.bundleID == bundle && $0.element != nil }
+            // Count hidden items too: a session can switch some of them off.
+            let items = try await readInventory(owner: bundle).rows.filter { $0.bundleID == bundle }
             if items.count > 1 {
                 throw BarError("\(bundle) has \(items.count) status items (\(items.map(\.id).joined(separator: ", "))); click_item needs exactly one.")
             }
