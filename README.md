@@ -58,7 +58,7 @@ Open a new agent session to pick up the skill and MCP tools. **Allow agents to c
 
 1. Run `enclosure-bar ctl status --json` or call `get_status`. Check the app version, Accessibility and Screen Recording permissions, and active session. Leave another owner's session alone.
 2. Run `ctl test-begin --hide all --show com.example.myapp` with the real bundle ID. Save the returned `session_id`, arrange cleanup immediately, and check `unapplied`.
-3. Launch the test build from wherever it was built. Run `ctl wait_for_item --bundle-id com.example.myapp` and click the center of the returned frame in Quartz screen points. Run your assertions.
+3. Launch the test build from wherever it was built. Run `ctl wait_for_item --bundle-id com.example.myapp`, then `ctl click_item --bundle-id com.example.myapp` to click its icon (or click the center of the returned frame, in Quartz screen points, with your own driver). Run your assertions.
 4. In a shell exit trap or a finally block, run `ctl test-end --session-id "$id"` with the ID from step 2. Inspect `unrestored`. If `active` is true, recheck status and retry for that session.
 
 The [bundled skill](Resources/enclosure-bar/SKILL.md) includes the shell example and a CLI-to-MCP command map. Successful `ctl` calls print an operation-specific JSON object and exit 0. Errors print a diagnostic on stderr and exit 1.
@@ -69,6 +69,7 @@ The [bundled skill](Resources/enclosure-bar/SKILL.md) includes the shell example
 | `begin_test_session` | `hide` accepts `"all"` (default), `"none"` (keep existing choices), or an array of item or bundle IDs. `keep_visible` overrides hiding. `new_items` accepts `"show"` (default) or `"hide"`. Optional arguments are `include_macos` (default false), `ttl_seconds` (1–86400, default 3600), `label`, `end_on_disconnect`, and `replace`. Use `preset` instead of `hide` to start from saved visibility. |
 | `set_items` | Pass `{"items":[{"item":"com.example.myapp","visible":true}]}` during a session. An ordinary app's icons share a visibility setting. Kilobat's buttons can be controlled individually. |
 | `wait_for_item` | Supply one of `bundle_id` or `name`, optional `timeout_seconds` (0–300, default 15) and `ensure_visible` (default true). Waiting for a hidden item or expanding overflow outside a session starts a restorable session. |
+| `click_item` | Requires `bundle_id`; optional `session_id` and `timeout_seconds` (0–300, default 15). Needs an active session. Clicks the app's status item once like a person would, after showing it if it is hidden or in overflow, and returns the item with its `frame`, `clicked: true` and the `click_point`. Fails if the app has several status items. |
 | `end_test_session` | An optional `session_id` limits cleanup to the session you started. Restores the snapshot and returns any differences, including original slots whose apps have quit. If `active` remains true, a switch or rule still needs restoration and the app retries. Safe to repeat. |
 | `get_status` | No arguments. Returns the version, permissions, pause state, and session ID, label, start, expiry and controlled groups. |
 | `save_preset`, `apply_preset`, `delete_preset` | Each takes `{"name":"smoke-test"}`. Saving replaces the named preset. Applying uses the current session or starts one with the default TTL and macOS policy. |

@@ -95,6 +95,7 @@ final class AgentControl {
     func call(_ name: String, _ args: JSONObject, owner: UUID) async throws -> JSONObject {
         // Waiting must leave the gate available for TTL, changes and manual end.
         if name == "wait_for_item" { return try await wait(args, owner: owner) }
+        if name == "click_item" { return try await click(args, owner: owner) }
         return try await enclosure.gate.run {
             try checkEnabled()
             switch name {
@@ -504,6 +505,35 @@ final class AgentControl {
             if final.filter(baseline.contains) != desired { diff.append("Order differs: \(final.filter(baseline.contains))") }
         }
         return diff
+    }
+
+    /// Clicks an app's only status item inside a test session, showing it first.
+    private func click(_ args: JSONObject, owner: UUID) async throws -> JSONObject {
+        let bundle = args["bundle_id"] as! String
+        let id: UUID = try await enclosure.gate.run {
+            try checkEnabled()
+            guard let session else { throw BarError("Start a test session before click_item.") }
+            if let expected = args["session_id"] as? String, UUID(uuidString: expected) != session.id {
+                throw BarError("A different test session is active.")
+            }
+            let items = try await readInventory(owner: bundle).rows.filter { $0.bundleID == bundle && $0.element != nil }
+            if items.count > 1 {
+                throw BarError("\(bundle) has \(items.count) status items (\(items.map(\.id).joined(separator: ", "))); click_item needs exactly one.")
+            }
+            return session.id
+        }
+        var found = try await wait(["bundle_id": bundle, "timeout_seconds": args["timeout_seconds"] ?? 15, "ensure_visible": true], owner: owner)
+        return try await enclosure.gate.run {
+            guard session?.id == id else { throw BarError("The test session ended before the click.") }
+            guard let frame = found["frame"] as? [String: CGFloat], let x = frame["x"], let y = frame["y"],
+                  let width = frame["width"], let height = frame["height"] else { throw BarError("\(bundle) has no frame on screen.") }
+            let point = CGPoint(x: x + width / 2, y: y + height / 2)
+            await Task.detached(priority: .userInitiated) { Mouse.click(at: point, button: .left) }.value
+            Diagnostics.log("click_item \(bundle) at \(Int(point.x)),\(Int(point.y))")
+            found["clicked"] = true
+            found["click_point"] = ["x": point.x, "y": point.y]
+            return found
+        }
     }
 
     private func wait(_ args: JSONObject, owner: UUID) async throws -> JSONObject {

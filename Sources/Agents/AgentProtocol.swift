@@ -38,6 +38,9 @@ enum AgentTools {
             tool("wait_for_item", "Wait for a live icon by bundle_id or name. ensure_visible can expand overflow and reveal a hidden item in a session.", [
                 "bundle_id": string, "name": string, "timeout_seconds": ["type": "integer", "minimum": 0, "maximum": 300, "default": 15], "ensure_visible": flag(true)
             ]),
+            tool("click_item", "In an active test session, click the status item of bundle_id once, as a person would. Hidden or overflowed items are shown first. Fails if the app has several items. Returns the item and its frame.", [
+                "bundle_id": string, "session_id": string, "timeout_seconds": ["type": "integer", "minimum": 0, "maximum": 300, "default": 15]
+            ], ["bundle_id"]),
             tool("save_preset", "Save current visibility under a name, replacing any previous preset.", ["name": string], ["name"]),
             tool("apply_preset", "Apply saved visibility in the active session, or start a restorable session.", ["name": string], ["name"]),
             tool("list_presets", "List saved visibility preset names."),

@@ -26,7 +26,7 @@ assert [r["id"] for r in responses] == [req["id"] for req in requests if "id" in
 result = [r["result"] for r in responses]
 assert result[0]["protocolVersion"] == "2025-06-18"
 assert {t["name"] for t in result[1]["tools"]} == {
-    "list_items", "begin_test_session", "set_items", "end_test_session", "wait_for_item", "get_status",
+    "list_items", "begin_test_session", "set_items", "end_test_session", "wait_for_item", "click_item", "get_status",
     "save_preset", "apply_preset", "list_presets", "delete_preset",
 }
 assert result[2] == {} and result[3]["isError"]

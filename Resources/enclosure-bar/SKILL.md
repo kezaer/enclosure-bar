@@ -1,7 +1,7 @@
 ---
 name: enclosure-bar
 description: Use when testing, screenshotting, or automating a macOS app with a menu bar icon or status item, when menu bar icons flash, disappear, or reshuffle during a test, or when a crowded menu bar hides the icon you need.
-version: "1.3.1"
+version: "1.3.7"
 ---
 
 # Test a macOS menu bar item
@@ -46,10 +46,11 @@ printf '%s\n' "$begin" >&2
 printf '%s\n' "$begin" | jq -e '.unapplied == []' >/dev/null
 open "$app"
 "$bar" ctl wait_for_item --bundle-id "$bundle" --timeout-seconds 20
-# Click the returned frame center with your UI driver, then run assertions here.
+"$bar" ctl click_item --bundle-id "$bundle"
+# Run assertions here. click_item again to close a popover.
 ```
 
-`--show` supplies `keep_visible`, including for an app that has yet to launch. The frame uses Quartz screen points. Click at `(x + width/2, y + height/2)` and fetch a fresh frame if icons shift. With MCP, put `end_test_session` with the returned `session_id` in a finally block. Report any `unapplied` or `unrestored` entries. If `active` remains true, recheck status and retry cleanup for that ID.
+`--show` supplies `keep_visible`, including for an app that has yet to launch. `click_item` clicks the app's status item once, showing it first if it is hidden or in overflow, and returns its frame. It needs an active session and fails if the app has several status items. To click with your own UI driver instead, the frame uses Quartz screen points: click at `(x + width/2, y + height/2)` and fetch a fresh frame if icons shift. With MCP, put `end_test_session` with the returned `session_id` in a finally block. Report any `unapplied` or `unrestored` entries. If `active` remains true, recheck status and retry cleanup for that ID.
 
 ## Command map
 
@@ -60,6 +61,7 @@ open "$app"
 | `test-begin` | `begin_test_session` |
 | `set_items` | `set_items` |
 | `wait_for_item` | `wait_for_item` |
+| `click_item` | `click_item` |
 | `test-end` | `end_test_session` |
 | `list_presets` | `list_presets` |
 | `save_preset` | `save_preset` |
