@@ -60,7 +60,8 @@ final class PillDrag {
     func move(to point: NSPoint) {
         pointer = point
         let size = ghost.frame.size
-        ghost.setFrameOrigin(NSPoint(x: (point.x - size.width / 2).rounded(), y: (point.y - size.height / 2).rounded()))
+        // Below the pointer, so it doesn't cover the marker in the menu bar.
+        ghost.setFrameOrigin(NSPoint(x: (point.x - size.width / 2).rounded(), y: (point.y - size.height - 14).rounded()))
         if !ghost.isVisible { ghost.orderFrontRegardless() }
 
         guard let target = Self.barPoint(for: point), let layout = layouts.first(where: { Self.isOnBar($0, at: target) }) else {
