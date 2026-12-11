@@ -290,9 +290,9 @@ final class Enclosure {
         Task {
             defer { refreshingIcons = false }
             // A few at a time, so they fit beside the notch rather than in the overflow.
-            for start in stride(from: 0, to: stale.count, by: 5) {
+            for start in stride(from: 0, to: stale.count, by: 3) {
                 guard isWanted(), !agentSessionActive, !isStopping else { break }
-                let chunk = Set(stale[start..<min(start + 5, stale.count)])
+                let chunk = Set(stale[start..<min(start + 3, stale.count)])
                 do {
                     try await gate.run {
                         guard isWanted(), !agentSessionActive, !isStopping else { return }
@@ -302,9 +302,10 @@ final class Enclosure {
                         try await runtime.setExcluded(runtime.excluded.subtracting(ids))
                         Inventory.invalidate()
                         var pending = ids
-                        for _ in 0..<10 where !pending.isEmpty {
+                        var shots = [String: Data]()
+                        for _ in 0..<14 where !pending.isEmpty {
                             try? await Task.sleep(for: .milliseconds(80))
-                            for id in pending where await recapture(id) { pending.remove(id) }
+                            for id in pending where await recapture(id, previous: &shots) { pending.remove(id) }
                         }
                         try await runtime.setExcluded(runtime.excluded.union(ids))
                         Inventory.invalidate()
@@ -321,8 +322,10 @@ final class Enclosure {
         }
     }
 
-    /// Photographs a shown group's icons again. True once all of them were seen.
-    private func recapture(_ id: String) async -> Bool {
+    /// Photographs a shown group's icons again. A shown icon fades in, so a
+    /// picture counts once it matches the one before it in `previous`. True
+    /// once all of the group's icons were seen.
+    private func recapture(_ id: String, previous: inout [String: Data]) async -> Bool {
         guard let group = store.state.group(id) else { return true }
         guard let live = await Task.detached(operation: { try? Inventory.read(owners: [group.ownerID])[group.ownerID] }).value
         else { return false }
@@ -330,7 +333,10 @@ final class Enclosure {
         for (i, saved) in group.glyphs.enumerated() {
             guard let item = Item.matching(saved, in: live.items, glyphCount: group.glyphs.count) else { all = false; continue }
             let image = await Inventory.snapshot(item)
-            guard image.snapshot != nil else { all = false; continue }
+            let key = "\(id)#\(i)"
+            guard let png = image.snapshot else { all = false; continue }
+            defer { previous[key] = png }
+            guard previous[key] == png else { all = false; continue }
             if let index = store.state.index(of: id), store.state.groups[index].glyphs.indices.contains(i),
                store.state.groups[index].glyphs[i].snapshot != image.snapshot {
                 store.state.groups[index].glyphs[i] = saved.withImage(of: Glyph(itemID: saved.itemID, label: saved.label, snapshot: image.snapshot,
