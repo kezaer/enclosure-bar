@@ -5,6 +5,7 @@
 - Wi-Fi, Battery, Sound, Bluetooth and Kumo now update while the popout is open, even without Screen Recording. Hover over an icon for details. Kumo’s filled cloud means its core is ready.
 - Enclosure Bar no longer brings hidden items back into the menu bar just to take a picture, even when a picture is missing. The old `IconRefresh` setting is ignored.
 - Other items keep their last picture or show an app icon. With Screen Recording enabled, Enclosure Bar can refresh the picture when you hide an item or finish using its menu.
+- Agents can run `enclosurebar update --check --json` to check for a release and `enclosurebar update --json` to install it. The existing `enclosure-bar` command works too.
 
 ## 1.3.15
 

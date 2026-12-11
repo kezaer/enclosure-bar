@@ -428,6 +428,7 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--probe-live-i
 }
 
 agentInstallerTests()
+updateCLITests()
 await agentTests()
 settleTests()
 await settingsTests()

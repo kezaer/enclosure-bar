@@ -46,7 +46,20 @@ Open **Settings → Agents** or **Agents…** in the Enclosure Bar menu. With **
 
 Each directory contains a versioned `SKILL.md`. When MCP is selected, the installer registers `enclosure-bar` with the executable inside the running app bundle and the argument `mcp`. It saves the previous config beside it as a private `.bak` before an edit. On launch, Enclosure Bar updates installed skills and repairs registered executable paths if the app moved. **Remove** removes the provider’s copy. An agent that also discovers the shared skill can still use that copy.
 
-For a shell setup, use the app executable directly or choose **Install enclosure-bar command** in Settings. It links the executable in a writable Homebrew bin directory or falls back to `~/.local/bin`. Include that directory on your PATH to use the short command.
+For shell use, the Homebrew cask and agent setup in Settings install both `enclosurebar` and `enclosure-bar`. Settings links the executable in a writable Homebrew bin directory or falls back to `~/.local/bin`. Include that directory on your PATH or use the executable directly.
+
+### Update Enclosure Bar
+
+Starting in 1.3.16, the CLI uses the app’s signed Sparkle updates. For older versions, upgrade once from the app menu or Homebrew.
+
+```sh
+enclosurebar update --check --json   # check without installing
+enclosurebar update --json           # install and restart a running copy
+```
+
+Omit `--json` for a human-readable message. Both commands return zero on success. The JSON field `status` is `up_to_date`, `available` or `updated`. The `version` and `build` fields identify the installed copy. A check that finds a newer release adds `available_version` and `available_build`. Failures return a nonzero exit code and an `error` field. Finish any active menu bar test session before installing.
+
+### Manage agent integrations
 
 ```sh
 bar=/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar
