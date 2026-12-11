@@ -434,56 +434,48 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// Command-dragging a menu bar item opens the pill, so the item can be
     /// dropped into it.
-    private func barDrag(_ drag: MenuBarClickMonitor.BarDrag) {
+    private func barDrag(_ drag: MenuBarDrag.Change) {
         switch drag {
-        case .began:
+        case .began(let point):
             guard quitState == .running, !preferences.isPaused, !enclosure.agentSessionActive else { return }
             pillShownForBarDrag = true
             pill.show(groups: enclosure.pillGroups, focus: false)
+            pill.showDrop(at: point)
         case .moved(let point):
             if pillShownForBarDrag { pill.showDrop(at: point) }
-        case .ended(let slot, let item, let point):
+        case .cancelled:
+            guard pillShownForBarDrag else { return }
+            pillShownForBarDrag = false
+            pill.hide()
+        case .ended(let groupID, let point):
             guard pillShownForBarDrag else { return }
             pillShownForBarDrag = false
             let position = pill.dropPosition(at: point)
             pill.hide()
-            if let position { hideFromBar(slot: slot, element: item, before: position?.groupID) }
-            else { slot.cancel() }
+            if let position, quitState == .running, !preferences.isPaused {
+                hideFromBar(groupID, before: position?.groupID)
+            }
         }
     }
 
-    /// Hides the dragged menu bar item, in the pill before `before`. The item
-    /// is the slot read at the press, else the one whose element was pressed.
-    private func hideFromBar(slot slotRead: Task<String?, Never>, element: AXUIElement?, before: String?) {
+    private func hideFromBar(_ groupID: String, before: String?) {
         enclosure.perform { [self] in
             try await enclosure.endReveal()
-            let slotID = await slotRead.value
+            // A horizontal move can leave the old wrappers at different slots.
+            Inventory.invalidate()
             var contents = try await enclosure.settingsContents(using: .unread)
-            let pressed = Array(sequence(first: element) { $0.flatMap { AX.element($0, "AXParent") } }.prefix(3).compactMap { $0 })
-            func dragged() -> SettingsItem? {
-                if let slotID, let item = contents.items.first(where: { $0.id == slotID }) { return item }
-                var slot = contents.slots.first { slot in pressed.contains { CFEqual($0, slot.item.element) } }
-                // Otherwise the app's only item.
-                if slot == nil, let pid = pressed.first.map(AX.pid) {
-                    let own = contents.slots.filter { AX.pid($0.item.element) == pid }
-                    if own.count == 1 { slot = own[0] }
-                }
-                return slot.flatMap { slot in contents.items.first { $0.id == slot.id } }
-            }
-            guard var item = dragged() else {
-                let pid = pressed.first.map(AX.pid) ?? 0
-                Diagnostics.log("Drop into pill: no item for slot \(slotID ?? "nil"), pressed pid \(pid) \(pressed.first.map { AX.string($0, "AXTitle") } ?? "nil"); slots \(contents.slots.map { "\($0.id)/\(AX.pid($0.item.element))" }); items \(contents.items.map(\.id))")
-                throw BarError("Enclosure Bar couldn’t tell which item was dragged. Try again, or use Settings.")
-            }
-            // Whether a macOS item can be hidden depends on its System Settings switch.
-            if item.lockReason != nil, item.groupID.hasPrefix("com.apple.") {
+            guard !contents.hiddenGroups.contains(groupID) else { return }
+            if groupID.hasPrefix("com.apple.") {
+                // A macOS item's availability depends on its System Settings switch.
                 contents = try await enclosure.settingsContents()
-                item = dragged() ?? item
+            }
+            guard let item = contents.items.first(where: { $0.groupID == groupID }) else {
+                Diagnostics.log("Drop into pill: pressed group \(groupID) unavailable")
+                throw BarError("The item you dragged is no longer available.")
             }
             if let reason = item.lockReason { throw BarError("\(item.name): \(reason)") }
-            guard !contents.hiddenGroups.contains(item.groupID) else { return }
             var hidden = contents.hiddenGroups
-            hidden.insert(item.groupID, at: before.flatMap { hidden.firstIndex(of: $0) } ?? hidden.count)
+            hidden.insert(groupID, at: before.flatMap { hidden.firstIndex(of: $0) } ?? hidden.count)
             let onBar = Set(contents.slots.map(\.id))
             let shown = contents.items.filter { !hidden.contains($0.groupID) && onBar.contains($0.id) }.map(\.id)
             _ = try await enclosure.apply(SettingsChoice(hiddenGroups: hidden, shown: shown, moved: []), to: contents)

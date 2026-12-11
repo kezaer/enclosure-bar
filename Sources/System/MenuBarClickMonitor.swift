@@ -7,17 +7,8 @@ final class MenuBarClickMonitor {
     private let open: () -> Void
     private let dismiss: () -> Void
 
-    /// A Command-drag of another app's menu bar item, in Quartz coordinates.
-    enum BarDrag {
-        case began
-        case moved(CGPoint)
-        /// macOS moves the item to follow the pointer, so by the drop its old
-        /// place may hold another one. `slot` reads the bar as it was at the
-        /// press; `item` is the element pressed, for when that read fails.
-        case ended(slot: Task<String?, Never>, item: AXUIElement?, at: CGPoint)
-    }
-    var onBarDrag: (BarDrag) -> Void = { _ in }
-    private var barDrag: (slot: Task<String?, Never>, item: AXUIElement?, agent: pid_t?, windows: Set<Int>, start: CGPoint, began: Bool)?
+    var onBarDrag: (MenuBarDrag.Change) -> Void = { _ in }
+    private var barDrag = MenuBarDrag()
 
     init(open: @escaping () -> Void, dismiss: @escaping () -> Void) {
         self.open = open
@@ -35,8 +26,28 @@ final class MenuBarClickMonitor {
     private func handle(_ event: NSEvent, local: Bool) {
         // CGEvent and AX share the top-left Quartz coordinate system.
         guard let point = event.cgEvent?.location else { return }
-        if !local, trackBarDrag(event, at: point) { return }
-        if event.type == .leftMouseDragged { return }
+        // AppKit can deliver the end of a global drag to a local window.
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown:
+            if let change = barDrag.cancel() { onBarDrag(change) }
+            if !local, event.type == .leftMouseDown, event.modifierFlags.contains(.command),
+               event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()),
+               let center = barCenter(at: point), let id = MenuBarDrag.source(at: center) {
+                downPoint = nil
+                dismiss()
+                barDrag.press(id, at: point)
+                return
+            }
+        case .leftMouseDragged:
+            if let change = barDrag.move(to: point) { onBarDrag(change) }
+            return
+        case .leftMouseUp:
+            if let change = barDrag.release(at: point) {
+                onBarDrag(change)
+                return
+            }
+        default: break
+        }
         if event.type == .leftMouseUp {
             defer { downPoint = nil }
             guard let start = downPoint, hypot(start.x - point.x, start.y - point.y) <= 4, isBlankBar(at: point) else { return }
@@ -53,50 +64,6 @@ final class MenuBarClickMonitor {
         }
     }
 
-    /// Follows a Command-drag that starts on a menu bar item. It counts as a
-    /// drag of the item once MenuBarAgent shows the item in its drag window.
-    /// Returns true for the events it handles.
-    private func trackBarDrag(_ event: NSEvent, at point: CGPoint) -> Bool {
-        switch event.type {
-        case .leftMouseDown:
-            barDrag = nil
-            // Enclosure Bar's own reordering drags come from this process.
-            let source = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID)
-            guard event.modifierFlags.contains(.command), source != Int64(getpid()), barScreen(at: point) != nil,
-                  !isBlankBar(at: point), !isOwnStatusButton(at: point) else { return false }
-            let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first?.processIdentifier
-            // MenuBarAgent can be slow to answer as the drag starts, so try a few times.
-            let slot = Task.detached(priority: .userInitiated) { () -> String? in
-                for _ in 0..<3 {
-                    if let id = try? MenuBarOrder.slotID(at: point) { return id }
-                    try? await Task.sleep(for: .milliseconds(30))
-                }
-                return nil
-            }
-            barDrag = (slot, AX.hitTest(point), agent, agent.map(MenuBarOrder.agentWindows) ?? [], point, false)
-            return false
-        case .leftMouseDragged:
-            guard var drag = barDrag else { return false }
-            if !drag.began {
-                guard hypot(point.x - drag.start.x, point.y - drag.start.y) >= 4, let agent = drag.agent,
-                      !MenuBarOrder.agentWindows(agent).subtracting(drag.windows).isEmpty else { return true }
-                drag.began = true
-                barDrag = drag
-                onBarDrag(.began)
-            }
-            onBarDrag(.moved(point))
-            return true
-        case .leftMouseUp:
-            guard let drag = barDrag else { return false }
-            barDrag = nil
-            guard drag.began else { drag.slot.cancel(); return false }
-            onBarDrag(.ended(slot: drag.slot, item: drag.item, at: point))
-            return true
-        default:
-            return false
-        }
-    }
-
     private func barScreen(at point: CGPoint) -> NSScreen? {
         guard let primary = NSScreen.screens.first else { return nil }
         let cocoa = NSPoint(x: point.x, y: primary.frame.maxY - point.y)
@@ -107,14 +74,17 @@ final class MenuBarClickMonitor {
         }
     }
 
+    private func barCenter(at point: CGPoint) -> CGPoint? {
+        guard let screen = barScreen(at: point), let primary = NSScreen.screens.first else { return nil }
+        let top = primary.frame.maxY - screen.frame.maxY
+        return CGPoint(x: point.x, y: top + max(screen.safeAreaInsets.top, NSStatusBar.system.thickness) / 2)
+    }
+
     /// MenuBarAgent may deliver our status button's mouse-down globally and
     /// forward its mouse-up to AppKit.
     private func isOwnStatusButton(at point: CGPoint) -> Bool {
-        guard let screen = barScreen(at: point), let primary = NSScreen.screens.first else { return false }
-        let top = primary.frame.maxY - screen.frame.maxY
-        let midY = top + max(screen.safeAreaInsets.top, NSStatusBar.system.thickness) / 2
-        guard let hit = AX.hitTest(CGPoint(x: point.x, y: midY)), AX.pid(hit) == getpid() else { return false }
-        return ["AXMenuBarItem", "AXButton"].contains(AX.role(hit))
+        guard let center = barCenter(at: point), let hit = AX.hitTest(center), AX.pid(hit) == getpid() else { return false }
+        return AX.buttonRoles.contains(AX.role(hit))
     }
 
     private func isBlankBar(at point: CGPoint) -> Bool {

@@ -189,6 +189,9 @@ final class PillPanel {
         guard let screen = display ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         let wasVisible = panel.isVisible
         let panel = layout(in: screen.visibleFrame)
+        // MenuBarAgent owns the entire incoming gesture. The monitor only
+        // observes it, so the panel must not steal the release or a button click.
+        panel.ignoresMouseEvents = !focus
         liveIconsEnabled = focus
         defer { updateLiveIcons() }
         guard !wasVisible else { return }
@@ -220,10 +223,11 @@ final class PillPanel {
     /// Where a menu bar item dragged to `point` (Quartz coordinates) would go:
     /// nil if it isn't over the pill, else the entry it goes before, if any.
     func dropPosition(at point: CGPoint) -> PillEntry?? {
-        guard panel.isVisible, let primary = NSScreen.screens.first else { return nil }
+        guard panel.isVisible, let primary = NSScreen.screens.first, let layoutArea else { return nil }
         let screenPoint = NSPoint(x: point.x, y: primary.frame.maxY - point.y)
-        // A little leeway, as the pill is small.
-        guard panel.frame.insetBy(dx: UILayout.Pill.shadowRoom - 8, dy: UILayout.Pill.shadowRoom - 8).contains(screenPoint) else { return nil }
+        // The pill's hit slop extends two points into the menu bar. A release
+        // there is still a native reorder, even directly above an entry.
+        guard layoutArea.contains(screenPoint), isOverPill(screenPoint) else { return nil }
         var local = host.convert(panel.convertPoint(fromScreen: screenPoint), from: nil)
         if !host.isFlipped { local.y = host.bounds.height - local.y }
         return .some(model.entries.first { (model.frames[$0.id]?.midX ?? 0) > local.x })

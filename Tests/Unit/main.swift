@@ -333,9 +333,9 @@ func pillLayoutTests() {
     // A right-click on an app icon opens that app's menu; one on the
     // Settings button falls through to Enclosure Bar's own menu.
     let panel = pill.layout(in: wideDisplay)
-    panel.setFrameOrigin(NSPoint(x: -10000, y: -10000))
     panel.orderFront(nil)
     for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    menuBarDropTests(pill: pill, panel: panel, area: wideDisplay)
     func rightClick(atX x: CGFloat) {
         let y = panel.contentLayoutRect.height - UILayout.Pill.shadowRoom - 14
         guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: NSPoint(x: x, y: y), modifierFlags: [],
@@ -429,6 +429,7 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--probe-live-i
 
 agentInstallerTests()
 updateCLITests()
+menuBarDragTests()
 await agentTests()
 settleTests()
 await settingsTests()
