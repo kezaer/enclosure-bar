@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.16
+
+- Wi-Fi, Battery, Sound, Bluetooth and Kumo now update while the popout is open, even without Screen Recording. Hover over an icon for details. Kumo’s filled cloud means its core is ready.
+- Enclosure Bar no longer brings hidden items back into the menu bar just to take a picture, even when a picture is missing. The old `IconRefresh` setting is ignored.
+- Other items keep their last picture or show an app icon. With Screen Recording enabled, Enclosure Bar can refresh the picture when you hide an item or finish using its menu.
+
 ## 1.3.15
 
 - Hidden icons are no longer refreshed automatically: every way of doing it showed in the menu bar. An icon's picture is still taken again each time you open it. To turn the automatic refresh back on: `defaults write io.github.kezaer.enclosure-bar IconRefresh popout` (or `periodic`, `idle`).
