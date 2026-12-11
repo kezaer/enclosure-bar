@@ -156,6 +156,29 @@ final class Store {
             if cleared > 0 { state = healed }
             defaults.set(true, forKey: Self.healedKey)
         }
+        if !defaults.bool(forKey: Self.flattenedKey) {
+            let (healed, repaired) = Self.flatteningTransparentSnapshots(state)
+            if repaired > 0 { state = healed; save() }
+            defaults.set(true, forKey: Self.flattenedKey)
+        }
+    }
+
+    private static let flattenedKey = "FlattenedTransparentSnapshots"
+
+    /// 1.3.14 saved some icons with see-through pixels, which the pill then
+    /// drew on a black box. Lays them over the bar color in their border.
+    static func flatteningTransparentSnapshots(_ state: SavedState) -> (SavedState, repaired: Int) {
+        var state = state, repaired = 0
+        for g in state.groups.indices {
+            for i in state.groups[g].glyphs.indices {
+                let glyph = state.groups[g].glyphs[i]
+                guard let png = glyph.snapshot, let flat = Bitmap.flattened(png: png) else { continue }
+                state.groups[g].glyphs[i] = glyph.withImage(of: Glyph(itemID: glyph.itemID, label: glyph.label, snapshot: flat,
+                                                                      pointWidth: glyph.pointWidth, isSettled: glyph.isSettled))
+                repaired += 1
+            }
+        }
+        return (state, repaired)
     }
 
     /// 1.1.7 saved some icons while their item was drawn over an app's menus

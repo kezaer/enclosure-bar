@@ -179,6 +179,30 @@ struct Bitmap {
 
     static func isCutOff(_ image: CGImage) -> Bool { Bitmap(image)?.isCutOff() ?? false }
 
+    /// A capture with see-through pixels, laid over the color of its opaque
+    /// border pixels; nil when it is fully opaque already.
+    static func flattened(png: Data) -> Data? {
+        guard let image = NSBitmapImageRep(data: png)?.cgImage, var bitmap = Bitmap(image) else { return nil }
+        var border = [Pixel]()
+        for x in 0..<bitmap.width { border += [bitmap[x, 0], bitmap[x, bitmap.height - 1]] }
+        for y in 0..<bitmap.height { border += [bitmap[0, y], bitmap[bitmap.width - 1, y]] }
+        let opaque = border.filter { $0.a == 255 }
+        guard opaque.count < border.count, !opaque.isEmpty else { return nil }
+        func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+        let rgb = opaque.map(\.unpremultipliedRGB)
+        let bg = RGB(r: median(rgb.map(\.r)), g: median(rgb.map(\.g)), b: median(rgb.map(\.b)))
+        for y in 0..<bitmap.height {
+            for x in 0..<bitmap.width {
+                let p = bitmap[x, y]
+                guard p.a < 255 else { continue }
+                let a = p.alpha, c = p.unpremultipliedRGB
+                bitmap[x, y] = Pixel(premultiplying: RGB(r: c.r * a + bg.r * (1 - a), g: c.g * a + bg.g * (1 - a), b: c.b * a + bg.b * (1 - a)), alpha: 1)
+            }
+        }
+        guard let flat = bitmap.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: flat).representation(using: .png, properties: [:])
+    }
+
     static func isCutOff(png: Data) -> Bool {
         NSBitmapImageRep(data: png)?.cgImage.map { isCutOff($0) } ?? false
     }
