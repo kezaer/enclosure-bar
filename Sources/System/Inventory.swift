@@ -267,7 +267,7 @@ enum Inventory {
                       let hit = AX.hitTest(CGPoint(x: rect.midX, y: rect.midY)) else { return false }
                 return AX.frame(hit).intersection(rect).width >= rect.width * 0.8
             }
-            if visible(), let image = await BarCover.capture(rect),
+            if visible(), let image = try? await SCScreenshotManager.captureImage(in: rect),
                AX.frame(item.element) == rect, visible(), let bitmap = Bitmap(image),
                !bitmap.isCutOff(), bitmap.containsInk(),
                let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
