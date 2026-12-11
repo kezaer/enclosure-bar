@@ -456,11 +456,31 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func startIdleIconRefresh() {
         idleRefreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.preferences.iconRefresh == .idle, self.quitState == .running, !self.preferences.isPaused,
-                      !self.pill.isVisible, self.settings == nil, !self.enclosure.gate.isBusy,
-                      AppController.secondsSinceInput() >= 30 else { return }
-                self.enclosure.refreshIcons(olderThan: 300) { AppController.secondsSinceInput() >= 1 }
+                guard let self, self.quitState == .running, !self.preferences.isPaused,
+                      !self.pill.isVisible, self.settings == nil, !self.enclosure.gate.isBusy else { return }
+                switch self.preferences.iconRefresh {
+                case .idle:
+                    guard AppController.secondsSinceInput() >= 30 else { return }
+                    self.enclosure.refreshIcons(olderThan: 300) { AppController.secondsSinceInput() >= 1 }
+                case .periodic:
+                    // Runs while the user works; it only holds off while the
+                    // pointer is near the menu bar or a button is held, where
+                    // the shuffling items could catch a click.
+                    guard AppController.barIsUndisturbed() else { return }
+                    self.enclosure.refreshIcons(olderThan: 110) { AppController.barIsUndisturbed() }
+                case .popout, .off:
+                    return
+                }
             }
+        }
+    }
+
+    /// No mouse button is held and the pointer is clear of every menu bar.
+    private static func barIsUndisturbed() -> Bool {
+        guard NSEvent.pressedMouseButtons == 0 else { return false }
+        let point = NSEvent.mouseLocation
+        return !NSScreen.screens.contains { screen in
+            screen.frame.contains(point) && point.y > screen.frame.maxY - 80
         }
     }
 

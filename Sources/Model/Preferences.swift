@@ -96,9 +96,9 @@ final class Preferences {
     /// When hidden icons are shown for a moment to photograph them again, as
     /// macOS doesn't draw them while hidden. Being tried out, so it's read
     /// from `defaults write io.github.kezaer.enclosure-bar IconRefresh …`.
-    enum IconRefresh: String { case popout, idle, off }
+    enum IconRefresh: String { case popout, periodic, idle, off }
     var iconRefresh: IconRefresh {
-        UserDefaults.standard.string(forKey: "IconRefresh").flatMap(IconRefresh.init) ?? .popout
+        UserDefaults.standard.string(forKey: "IconRefresh").flatMap(IconRefresh.init) ?? .periodic
     }
 
     /// Not saved: Enclosure Bar hides apps again at the next launch.
