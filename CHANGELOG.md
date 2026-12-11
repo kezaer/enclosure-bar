@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.15
+
+- Hidden icons are no longer refreshed automatically: every way of doing it showed in the menu bar. An icon's picture is still taken again each time you open it. To turn the automatic refresh back on: `defaults write io.github.kezaer.enclosure-bar IconRefresh popout` (or `periodic`, `idle`).
+- Removes 1.3.14's still picture over the menu bar, and repairs the icons it saved, which showed on a black box.
+
 ## 1.3.14
 
 - Refreshing hidden icons no longer makes the menu bar jump: Enclosure Bar covers the bar with a still picture of itself while it shows and photographs the hidden icons underneath.
