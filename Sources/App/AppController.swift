@@ -100,6 +100,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
                                         dismiss: { [weak self] in self?.pill.hide() })
         barClicks?.onBarDrag = { [weak self] in self?.barDrag($0) }
+        startIdleIconRefresh()
 
         Task {
             let diskRows = await Task.detached(priority: .utility) { SettingsRowCache.read() }.value
@@ -383,6 +384,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         Diagnostics.duration("Pill shown", since: start)
         if enclosure.groups.contains(where: { $0.hiding == .systemSwitch }) { MenuSettings.prepare() }
         schedulePillPreviews()
+        if preferences.iconRefresh == .popout {
+            enclosure.refreshIcons(olderThan: 120) { [weak self] in self?.pill.wantsPreviews == true }
+        }
         watchBarWhileVisible()
     }
 
@@ -443,6 +447,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         let window = SettingsWindow()
         window.prepare(cached: cachedSettings)
         preparedSettings = window
+    }
+
+    private var idleRefreshTimer: Timer?
+
+    /// With the idle setting, refreshes hidden icons every few minutes once
+    /// the person has left the Mac alone for a while, stopping when they return.
+    private func startIdleIconRefresh() {
+        idleRefreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.preferences.iconRefresh == .idle, self.quitState == .running, !self.preferences.isPaused,
+                      !self.pill.isVisible, self.settings == nil, !self.enclosure.gate.isBusy,
+                      AppController.secondsSinceInput() >= 30 else { return }
+                self.enclosure.refreshIcons(olderThan: 300) { AppController.secondsSinceInput() >= 1 }
+            }
+        }
+    }
+
+    private static func secondsSinceInput() -> TimeInterval {
+        [CGEventType.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .keyDown, .scrollWheel]
+            .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? 0
     }
 
     private var pillShownForBarDrag = false

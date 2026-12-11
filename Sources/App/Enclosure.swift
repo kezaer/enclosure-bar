@@ -19,6 +19,9 @@ final class Enclosure {
     private var neededOverflow = Set<String>()
     private var attemptedPreviews = Set<String>()
     private var fetchingPreviews = false
+    private var refreshingIcons = false
+    /// When each hidden group's icons were last photographed, as system uptime.
+    private var capturedAt = [String: TimeInterval]()
     private var visiblePreviews: [String: (element: AXUIElement, icon: NSImage, capturedAt: Double)] = [:]
 
     var agentSessionActive = false
@@ -267,6 +270,75 @@ final class Enclosure {
             Diagnostics.log("Couldn’t capture \(group.id): \(error.localizedDescription)")
         }
         try await hide(group, in: index)
+    }
+
+    /// Hidden icons aren't drawn anywhere, so a changed one (a count, a
+    /// status) can only be photographed while shown. Shows the apps whose
+    /// pictures are older than `age` a few at a time, photographs them and
+    /// hides them again. Apps hidden with a System Settings switch or in
+    /// Kilobat are left out: showing those takes much longer.
+    func refreshIcons(olderThan age: TimeInterval, while isWanted: @escaping () -> Bool) {
+        guard !agentSessionActive, !refreshingIcons, !isStopping, Permissions.screenCapture else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let stale = store.state.groups.filter { group in
+            group.hiding == .allowList && !group.isKilobat && running.contains(group.ownerID)
+                && now - (capturedAt[group.id] ?? -.infinity) >= age
+        }.map(\.id)
+        guard !stale.isEmpty else { return }
+        refreshingIcons = true
+        Task {
+            defer { refreshingIcons = false }
+            // A few at a time, so they fit beside the notch rather than in the overflow.
+            for start in stride(from: 0, to: stale.count, by: 5) {
+                guard isWanted(), !agentSessionActive, !isStopping else { break }
+                let chunk = Set(stale[start..<min(start + 5, stale.count)])
+                do {
+                    try await gate.run {
+                        guard isWanted(), !agentSessionActive, !isStopping else { return }
+                        let ids = chunk.filter { revealed?.id != $0 && runtime.excluded.contains($0) }
+                        guard !ids.isEmpty else { return }
+                        let began = ProcessInfo.processInfo.systemUptime
+                        try await runtime.setExcluded(runtime.excluded.subtracting(ids))
+                        Inventory.invalidate()
+                        var pending = ids
+                        for _ in 0..<10 where !pending.isEmpty {
+                            try? await Task.sleep(for: .milliseconds(80))
+                            for id in pending where await recapture(id) { pending.remove(id) }
+                        }
+                        try await runtime.setExcluded(runtime.excluded.union(ids))
+                        Inventory.invalidate()
+                        let done = ProcessInfo.processInfo.systemUptime
+                        // Also when it failed (in the overflow, say), so it isn't retried at once.
+                        for id in ids { capturedAt[id] = done }
+                        Diagnostics.log(String(format: "Refreshed icons of %@ in %.2f s%@", ids.sorted().joined(separator: ", "), done - began,
+                                               pending.isEmpty ? "" : "; not seen: " + pending.sorted().joined(separator: ", ")))
+                    }
+                } catch {
+                    Diagnostics.log("Icon refresh: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// Photographs a shown group's icons again. True once all of them were seen.
+    private func recapture(_ id: String) async -> Bool {
+        guard let group = store.state.group(id) else { return true }
+        guard let live = await Task.detached(operation: { try? Inventory.read(owners: [group.ownerID])[group.ownerID] }).value
+        else { return false }
+        var all = true
+        for (i, saved) in group.glyphs.enumerated() {
+            guard let item = Item.matching(saved, in: live.items, glyphCount: group.glyphs.count) else { all = false; continue }
+            let image = await Inventory.snapshot(item)
+            guard image.snapshot != nil else { all = false; continue }
+            if let index = store.state.index(of: id), store.state.groups[index].glyphs.indices.contains(i),
+               store.state.groups[index].glyphs[i].snapshot != image.snapshot {
+                store.state.groups[index].glyphs[i] = saved.withImage(of: Glyph(itemID: saved.itemID, label: saved.label, snapshot: image.snapshot,
+                                                                              pointWidth: image.pointWidth, isSettled: true))
+                onGlyphsChanged()
+            }
+        }
+        return all
     }
 
     func fetchMissingPreviews(while isWanted: @escaping () -> Bool) {
