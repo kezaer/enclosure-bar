@@ -447,12 +447,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var pillShownForBarDrag = false
 
     /// Command-dragging a menu bar item opens the pill, so the item can be
-    /// dropped into it. Enclosure Bar's own reordering drags are ignored.
+    /// dropped into it.
     private func barDrag(_ drag: MenuBarClickMonitor.BarDrag) {
         switch drag {
         case .began:
-            guard quitState == .running, !preferences.isPaused, !enclosure.agentSessionActive,
-                  !enclosure.gate.isBusy, settings == nil else { return }
+            guard quitState == .running, !preferences.isPaused, !enclosure.agentSessionActive else { return }
             pillShownForBarDrag = true
             pill.show(groups: enclosure.pillGroups)
         case .moved(let point):
@@ -495,6 +494,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             let onBar = Set(contents.slots.map(\.id))
             let shown = contents.items.filter { !hidden.contains($0.groupID) && onBar.contains($0.id) }.map(\.id)
             _ = try await enclosure.apply(SettingsChoice(hiddenGroups: hidden, shown: shown, moved: []), to: contents)
+            settings?.queueAppRefresh()
         }
     }
 
@@ -520,6 +520,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             let choice = SettingsChoice(hiddenGroups: contents.hiddenGroups.filter { $0 != entry.groupID },
                                         shown: shown, moved: Set(moving.map(\.id)))
             _ = try await enclosure.apply(choice, to: contents)
+            settings?.queueAppRefresh()
         }
     }
 

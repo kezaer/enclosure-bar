@@ -59,7 +59,9 @@ final class MenuBarClickMonitor {
         switch event.type {
         case .leftMouseDown:
             barDrag = nil
-            guard event.modifierFlags.contains(.command), barScreen(at: point) != nil,
+            // Enclosure Bar's own reordering drags come from this process.
+            let source = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID)
+            guard event.modifierFlags.contains(.command), source != Int64(getpid()), barScreen(at: point) != nil,
                   !isBlankBar(at: point), !isOwnStatusButton(at: point) else { return false }
             let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first?.processIdentifier
             barDrag = (AX.hitTest(point), agent, agent.map(MenuBarOrder.agentWindows) ?? [], point, false)
