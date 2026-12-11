@@ -96,8 +96,9 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self.runningAppsChanged(launched: launched, quit: quit)
             }
         }
-        barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
-                                        dismiss: { [weak self] in self?.pill.hide() })
+        barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() }, dismiss: { [weak self] in
+            if let self, self.pill.isVisible { self.pill.hide() }
+        })
         barClicks?.onBarDrag = { [weak self] in self?.barDrag($0) }
         barClicks?.start()
 
@@ -433,8 +434,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private var pillShownForBarDrag = false
 
-    /// Command-dragging a menu bar item opens the pill, so the item can be
-    /// dropped into it.
+    /// Only a Command-drag that leaves the menu bar opens the drop target.
     private func barDrag(_ drag: MenuBarDrag.Change) {
         switch drag {
         case .began(let point):

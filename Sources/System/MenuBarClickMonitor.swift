@@ -36,10 +36,11 @@ final class MenuBarClickMonitor {
             if let change = barDrag.cancel() { onBarDrag(change) }
             if !local, event.type == .leftMouseDown, event.modifierFlags.contains(.command),
                event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()),
-               let center = barCenter(at: point), let id = MenuBarDrag.source(at: center) {
+               let bar = barFrame(at: point),
+               let id = MenuBarDrag.source(at: CGPoint(x: point.x, y: bar.midY)) {
                 downPoint = nil
                 dismiss()
-                barDrag.press(id, at: point)
+                barDrag.press(id, at: point, barBottom: bar.maxY)
                 return
             }
         case .leftMouseDragged:
@@ -68,38 +69,36 @@ final class MenuBarClickMonitor {
         }
     }
 
-    private func barScreen(at point: CGPoint) -> NSScreen? {
+    /// Quartz points on the display where the press started. On a notched
+    /// display the reserved menu bar can be taller than the status buttons.
+    private func barFrame(at point: CGPoint) -> CGRect? {
         guard let primary = NSScreen.screens.first else { return nil }
-        let cocoa = NSPoint(x: point.x, y: primary.frame.maxY - point.y)
-        return NSScreen.screens.first { screen in
-            let strip = max(screen.safeAreaInsets.top + 2, NSStatusBar.system.thickness + 2)
-            return (screen.frame.minX..<screen.frame.maxX).contains(cocoa.x)
-                && cocoa.y <= screen.frame.maxY && cocoa.y > screen.frame.maxY - strip
+        for screen in NSScreen.screens {
+            let frame = screen.frame
+            let height = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top, frame.maxY - screen.visibleFrame.maxY)
+            let bar = CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: height)
+            if bar.contains(point) { return bar }
         }
-    }
-
-    private func barCenter(at point: CGPoint) -> CGPoint? {
-        guard let screen = barScreen(at: point), let primary = NSScreen.screens.first else { return nil }
-        let top = primary.frame.maxY - screen.frame.maxY
-        return CGPoint(x: point.x, y: top + max(screen.safeAreaInsets.top, NSStatusBar.system.thickness) / 2)
+        return nil
     }
 
     /// MenuBarAgent may deliver our status button's mouse-down globally and
     /// forward its mouse-up to AppKit.
     private func isOwnStatusButton(at point: CGPoint) -> Bool {
-        guard let center = barCenter(at: point), let hit = AX.hitTest(center), AX.pid(hit) == getpid() else { return false }
+        guard let bar = barFrame(at: point), let hit = AX.hitTest(CGPoint(x: point.x, y: bar.midY)),
+              AX.pid(hit) == getpid() else { return false }
         return AX.buttonRoles.contains(AX.role(hit))
     }
 
     private func isBlankBar(at point: CGPoint) -> Bool {
-        guard let screen = barScreen(at: point), let primary = NSScreen.screens.first else { return false }
+        guard let strip = barFrame(at: point) else { return false }
         func bar(at y: CGFloat) -> AXUIElement? {
             guard let hit = AX.hitTest(CGPoint(x: point.x, y: y)), AX.role(hit) == "AXMenuBar" else { return nil }
             return hit
         }
         guard let background = bar(at: point.y) else { return false }
         let frame = AX.frame(background)
-        guard frame.contains(point), abs(frame.minY - (primary.frame.maxY - screen.frame.maxY)) < 2,
+        guard frame.contains(point), abs(frame.minY - strip.minY) < 2,
               frame.height > 0, frame.height <= 80 else { return false }
         // Above or below a short status button the first hit can be the bar
         // itself, but the button owns its column across the full bar height.

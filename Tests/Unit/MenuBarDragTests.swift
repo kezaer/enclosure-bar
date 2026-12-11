@@ -1,31 +1,47 @@
 import AppKit
 
 func menuBarDragTests() {
-    let start = CGPoint(x: 1400, y: 2)
+    let start = CGPoint(x: 1175, y: 2)
     let target = CGPoint(x: 940, y: 58)
     var drag = MenuBarDrag()
     expect(drag.move(to: target) == nil, "an unrelated drag never opens the pill")
-    drag.press("original", at: start)
-    expect(drag.move(to: CGPoint(x: 1402, y: 3)) == nil, "jitter remains a click")
+    drag.press("original", at: start, barBottom: 39)
+    expect(drag.move(to: CGPoint(x: 1177, y: 3)) == nil, "jitter remains a click")
     expect(drag.release(at: start) == nil, "a Command-click leaves the pill closed")
 
-    for first in [CGPoint(x: 1396, y: 2), CGPoint(x: 1480, y: 2), CGPoint(x: 1400, y: 20), target] {
-        drag.press("original", at: start)
-        expect(drag.move(to: first) == .began(first), "first drag is recognized regardless of direction")
-        expect(drag.move(to: start) == .moved(start), "crossing the origin keeps the drag alive")
-        expect(drag.move(to: target) == .moved(target), "sideways drag can then enter the pill")
-        expect(drag.release(at: target) == .ended(groupID: "original", at: target),
-               "the original group survives passing over other items")
-        expect(drag.release(at: target) == nil, "the same drop is handled only once")
+    // The leftmost icon can traverse the whole bar with no pill work.
+    for direction in [-1.0, 1.0] {
+        drag.press("leftmost", at: start, barBottom: 39)
+        for dx in 1...500 {
+            let point = CGPoint(x: start.x + CGFloat(dx) * direction, y: CGFloat(dx % 39))
+            expect(drag.move(to: point) == nil, "sideways motion never touches the pill")
+        }
+        expect(drag.release(at: CGPoint(x: 1675, y: 38)) == nil, "sideways release stays a native reorder")
+        expect(drag.move(to: target) == nil, "a completed reorder cannot later hide an item")
     }
 
-    drag.press("cancelled", at: start)
+    drag.press("original", at: start, barBottom: 39)
+    expect(drag.move(to: CGPoint(x: 1590, y: 30)) == nil, "a sideways move stays native")
+    expect(drag.move(to: target) == .began(target), "turning down opens the pill")
+    let edge = CGPoint(x: target.x, y: 38)
+    expect(drag.move(to: edge) == .moved(edge), "small edge jitter does not reopen the panel")
+    expect(drag.move(to: start) == .cancelled, "returning into the bar closes the target")
+    expect(drag.move(to: target) == .began(target), "turning down again reuses the original press")
+    expect(drag.release(at: target) == .ended(groupID: "original", at: target), "press identity survives multiple turns")
+    expect(drag.release(at: target) == nil, "the same drop is handled only once")
+
+    drag.press("edge", at: CGPoint(x: 700, y: 37), barBottom: 39)
+    expect(drag.move(to: CGPoint(x: 701, y: 40)) == nil, "jitter at the bottom edge still needs a deliberate drag")
+    expect(drag.move(to: target) == .began(target), "drag straight down from the bottom edge")
+    expect(drag.release(at: edge) == .cancelled, "a final release in the bar cancels even without another move")
+    drag.press("cancelled", at: start, barBottom: 39)
     _ = drag.move(to: target)
     expect(drag.cancel() == .cancelled, "a new press cancels the previous drop target")
     expect(drag.release(at: target) == nil, "a cancelled drag cannot hide anything")
-    drag.press("next", at: start)
-    _ = drag.move(to: target)
-    expect(drag.release(at: target) == .ended(groupID: "next", at: target), "a new gesture owns its source")
+
+    drag.press("other display", at: CGPoint(x: -1400, y: -230), barBottom: -220)
+    let secondTarget = CGPoint(x: -1000, y: -208)
+    expect(drag.move(to: secondTarget) == .began(secondTarget), "the threshold is relative to the source display")
 }
 
 /// Replay a sideways drag and a downward turn against the actual offscreen
@@ -41,10 +57,10 @@ func menuBarDropTests(pill: PillPanel, panel: NSPanel, area: NSRect) {
     let sideways = quartz(x, area.maxY + 1)
     let target = quartz(x, panel.frame.midY)
     var drag = MenuBarDrag()
-    drag.press("other.app", at: start)
-    expect(drag.move(to: sideways) == .began(sideways), "pure horizontal motion starts tracking")
+    drag.press("other.app", at: start, barBottom: primary.frame.maxY - area.maxY)
+    expect(drag.move(to: sideways) == nil, "pure horizontal motion leaves the panel alone")
     expect(pill.dropPosition(at: sideways) == nil, "a native reorder cannot drop in the pill's shadow")
-    expect(drag.move(to: target) == .moved(target), "turning down continues the same drag")
+    expect(drag.move(to: target) == .began(target), "turning down starts the drop interaction")
     expect(pill.dropPosition(at: target)??.groupID == "pill-item-0", "a downward turn can insert at the first tile")
     let end = quartz(panel.frame.maxX - UILayout.Pill.shadowRoom - 6, panel.frame.midY)
     if case .some(.none) = pill.dropPosition(at: end) {} else { expect(false, "the trailing edge appends") }
@@ -74,18 +90,23 @@ func probeMenuBarDrags() throws {
         guard let mouse = NSEvent(cgEvent: event) else { throw BarError("Cannot convert an in-memory event.") }
         monitor.handle(mouse, local: local)
     }
-    for slot in slots {
+    let first = slots.min { $0.rect.midX < $1.rect.midX }!\n    for slot in slots {
         let id = String(slot.id.prefix { $0 != "|" })
         for top in [true, false] {
             changes.removeAll()
             let press = CGPoint(x: slot.rect.midX, y: top ? display.minY + 1 : slot.rect.midY)
-            let sideways = CGPoint(x: display.midX, y: press.y)
+            let sideways = CGPoint(x: slot.id == first.id ? press.x + 180 : display.midX, y: press.y)
             let down = CGPoint(x: sideways.x, y: display.minY + 60)
+            try send(.leftMouseDown, press)
+            try send(.leftMouseDragged, sideways)
+            try send(.leftMouseUp, sideways, local: top)
+            expect(changes.isEmpty, "sideways reorder for \(id) should not show the pill")
+            changes.removeAll()
             try send(.leftMouseDown, press)
             try send(.leftMouseDragged, sideways)
             try send(.leftMouseDragged, down, local: top)
             try send(.leftMouseUp, down, local: top)
-            expect(changes == [.began(sideways), .moved(down), .ended(groupID: id, at: down)],
+            expect(changes == [.began(down), .ended(groupID: id, at: down)],
                    "drag for \(id) from \(press) gave \(changes)")
         }
     }
@@ -94,5 +115,5 @@ func probeMenuBarDrags() throws {
     try send(.leftMouseDragged, CGPoint(x: display.midX, y: display.minY + 60))
     try send(.leftMouseUp, CGPoint(x: display.midX, y: display.minY + 60))
     expect(changes.isEmpty, "dragging the Apple menu is not a status item gesture")
-    print("Replayed \(slots.count * 2) sideways drags across \(slots.count) visible status items, \(failures) failures")
+    print("Replayed \(slots.count * 2) native reorders and \(slots.count * 2) turns down across \(slots.count) visible status items, \(failures) failures")
 }

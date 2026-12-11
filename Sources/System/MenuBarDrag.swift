@@ -10,31 +10,42 @@ struct MenuBarDrag {
         case cancelled
     }
 
-    private var pressed: (groupID: String, start: CGPoint)?
-    private var dragging = false
+    private var pressed: (groupID: String, barBottom: CGFloat, showAt: CGFloat)?
+    private var showingTarget = false
 
-    mutating func press(_ groupID: String, at point: CGPoint) {
-        pressed = (groupID, point)
-        dragging = false
+    mutating func press(_ groupID: String, at point: CGPoint, barBottom: CGFloat) {
+        pressed = (groupID, barBottom, max(barBottom, point.y + 4))
+        showingTarget = false
     }
 
     mutating func move(to point: CGPoint) -> Change? {
         guard let pressed else { return nil }
-        if dragging { return .moved(point) }
-        guard hypot(point.x - pressed.start.x, point.y - pressed.start.y) >= 4 else { return nil }
-        dragging = true
+        if showingTarget {
+            // Leave a few points between showing and closing so a shaky
+            // pointer at the edge doesn't repeatedly open the panel.
+            if point.y <= pressed.barBottom - 4 {
+                showingTarget = false
+                return .cancelled
+            }
+            return .moved(point)
+        }
+        // Reordering inside the bar belongs to macOS. Don't order a window
+        // above MenuBarAgent, lay out the pill or update drop markers there.
+        guard point.y >= pressed.showAt else { return nil }
+        showingTarget = true
         return .began(point)
     }
 
     mutating func release(at point: CGPoint) -> Change? {
-        defer { pressed = nil; dragging = false }
-        guard let pressed, dragging else { return nil }
+        defer { self = MenuBarDrag() }
+        guard let pressed, showingTarget else { return nil }
+        guard point.y >= pressed.barBottom else { return .cancelled }
         return .ended(groupID: pressed.groupID, at: point)
     }
 
     mutating func cancel() -> Change? {
-        defer { pressed = nil; dragging = false }
-        return dragging ? .cancelled : nil
+        defer { self = MenuBarDrag() }
+        return showingTarget ? .cancelled : nil
     }
 
     /// Hit-test the button's vertical center, even for presses at the top
