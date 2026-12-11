@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.11
+
+- Drag an app within Enclosure Bar to change its place there. A line shows where it will go.
+
 ## 1.3.10
 
 - Dropping a menu bar item into Enclosure Bar no longer sometimes fails with "Enclosure Bar couldn’t tell which item was dragged." Enclosure Bar now reads which item is under the pointer when you press, including near an item's edge and for apps with several items.
