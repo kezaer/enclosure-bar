@@ -65,6 +65,19 @@ struct UpdateCLI {
         if arguments.contains("--help") || arguments.contains("-h") { print(help); return }
         let command = try UpdateCLI(arguments)
         try command.requireIdle()
+        // Sparkle also reads Bundle.main to identify the installer client.
+        // macOS can treat the symlink's bin directory as that bundle.
+        if let entry = Bundle.main.executableURL, Bundle.main.bundleIdentifier == nil {
+            let binary = entry.resolvingSymlinksInPath()
+            if entry.path != binary.path && AgentTools.appBundle.bundleIdentifier != nil {
+                var argv = Array(UnsafeBufferPointer(start: CommandLine.unsafeArgv, count: Int(CommandLine.argc) + 1))
+                let first = strdup(binary.path)
+                defer { free(first) }
+                argv[0] = first
+                execv(binary.path, &argv)
+                throw BarError("Cannot run the Enclosure Bar updater from its app bundle.")
+            }
+        }
         let bundle = AgentTools.appBundle
         let url = bundle.bundleURL
         let lock = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)

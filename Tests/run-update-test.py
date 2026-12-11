@@ -33,7 +33,16 @@ def test_update(root, feed, url):
                     SUFeedURL=url + "/appcast.xml", SUPublicEDKey=base64.b64encode(public).decode(),
                     NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
         info.write_bytes(plistlib.dumps(data))
-        call("codesign", "--force", "-s", "-", "--timestamp=none", app)
+        # Sparkle's installer checks that its caller has a matching team ID.
+        # Keep ad hoc builds ad hoc and use the build identity for signed copies.
+        identity = os.environ.get("SIGN_IDENTITY")
+        if not identity:
+            signing = subprocess.run(["codesign", "-dv", "--verbose=2", app], check=True,
+                                     capture_output=True, text=True).stderr
+            identity = next((line.split("=", 1)[1] for line in signing.splitlines()
+                             if line.startswith("Authority=")), "-")
+        options = ["--options", "runtime"] if identity != "-" else []
+        call("codesign", "--force", "-s", identity, *options, "--timestamp=none", app)
         call("codesign", "--verify", "--strict", "--deep", app)
         return app
 
