@@ -288,6 +288,24 @@ enum Inventory {
 }
 
 enum Mouse {
+    /// When this app last posted a mouse event, as system uptime.
+    nonisolated(unsafe) private static var lastPost: TimeInterval = 0
+
+    /// Waits until the person has left the mouse alone for `quiet` seconds,
+    /// at most `limit`. A synthetic drag that meets real movement is pulled
+    /// back and forth between the two, and MenuBarAgent drops it.
+    static func waitForStill(quiet: TimeInterval = 0.15, limit: TimeInterval = 2) {
+        let types: [CGEventType] = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .scrollWheel]
+        let deadline = ProcessInfo.processInfo.systemUptime + limit
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            let now = ProcessInfo.processInfo.systemUptime
+            let since = types.map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
+            // This app's own events can count as input; only later ones are the person's.
+            if now - since <= lastPost + 0.005 || since >= quiet { return }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+    }
+
     /// `number` tags a press, its drags and its release as one gesture, as
     /// hardware events are; MenuBarAgent's drags need it.
     static func post(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags? = nil, number: Int64? = nil,
@@ -298,6 +316,7 @@ enum Mouse {
             if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
         }
         if let number { event.setIntegerValueField(.mouseEventNumber, value: number) }
+        lastPost = ProcessInfo.processInfo.systemUptime
         event.post(tap: .cghidEventTap)
     }
 

@@ -155,6 +155,8 @@ enum MenuBarOrder {
         let inset = min(5, anchor.rect.width / 4)
         let end = CGPoint(x: after ? anchor.rect.maxX - inset : anchor.rect.minX + inset, y: start.y)
         let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first?.processIdentifier
+        // Don't drag against the person's own mouse movement.
+        Mouse.waitForStill()
         let pointer = CGEvent(source: nil)
         // Quartz keeps the flags of synthetic events until real input arrives.
         defer { Mouse.post(.mouseMoved, at: pointer?.location ?? end, flags: pointer?.flags ?? []) }
@@ -173,6 +175,7 @@ enum MenuBarOrder {
         for attempt in 0..<profile.attempts {
             if attempt > 0 {
                 Thread.sleep(forTimeInterval: 0.04)
+                Mouse.waitForStill()
                 // Press again only where the item still is, never on a neighbor.
                 guard abs(AX.frame(source.item.element).midX - start.x) < 3 else { break }
             }
@@ -275,7 +278,7 @@ enum MenuBarOrder {
                     let tooFarLeft = leftSlot.map { source.rect.midX <= $0.rect.midX } ?? false
                     let tooFarRight = rightSlot.map { source.rect.midX >= $0.rect.midX } ?? false
                     if !tooFarLeft && !tooFarRight { confirmed = true; break }
-                    guard dragCount < 2, ProcessInfo.processInfo.systemUptime >= nextDrag else { continue }
+                    guard dragCount < 3, ProcessInfo.processInfo.systemUptime >= nextDrag else { continue }
                     let anchors = tooFarLeft ? [(leftSlot, true), (rightSlot, false)] : [(rightSlot, false), (leftSlot, true)]
                     if anchors.contains(where: { anchor, after in anchor.map { drag(source, beside: $0, after: after, retry: dragCount > 0) } ?? false }) {
                         dragCount += 1
@@ -295,7 +298,7 @@ enum MenuBarOrder {
                     }
                 }
                 if !confirmed { Thread.sleep(forTimeInterval: 0.025) }
-            } while !confirmed && ProcessInfo.processInfo.systemUptime - start < 3.5
+            } while !confirmed && ProcessInfo.processInfo.systemUptime - start < 6
             guard confirmed else {
                 let bars = (try? slotsPerDisplay()) ?? []
                 let seen = bars.map { $0.map { "\($0.id)@\(Int($0.rect.midX))" } }
