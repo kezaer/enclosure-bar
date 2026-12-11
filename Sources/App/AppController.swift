@@ -454,7 +454,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .began:
             guard quitState == .running, !preferences.isPaused, !enclosure.agentSessionActive else { return }
             pillShownForBarDrag = true
-            pill.show(groups: enclosure.pillGroups)
+            pill.show(groups: enclosure.pillGroups, focus: false)
         case .moved(let point):
             if pillShownForBarDrag { pill.showDrop(at: point) }
         case .ended(let slot, let item, let point):

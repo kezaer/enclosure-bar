@@ -65,7 +65,14 @@ final class MenuBarClickMonitor {
             guard event.modifierFlags.contains(.command), source != Int64(getpid()), barScreen(at: point) != nil,
                   !isBlankBar(at: point), !isOwnStatusButton(at: point) else { return false }
             let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first?.processIdentifier
-            let slot = Task.detached(priority: .userInitiated) { try? MenuBarOrder.slotID(at: point) }
+            // MenuBarAgent can be slow to answer as the drag starts, so try a few times.
+            let slot = Task.detached(priority: .userInitiated) { () -> String? in
+                for _ in 0..<3 {
+                    if let id = try? MenuBarOrder.slotID(at: point) { return id }
+                    try? await Task.sleep(for: .milliseconds(30))
+                }
+                return nil
+            }
             barDrag = (slot, AX.hitTest(point), agent, agent.map(MenuBarOrder.agentWindows) ?? [], point, false)
             return false
         case .leftMouseDragged:

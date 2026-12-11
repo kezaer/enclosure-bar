@@ -156,13 +156,17 @@ final class PillPanel {
         return panel
     }
 
-    func show(groups: [Group], on display: NSScreen? = nil) {
+    /// `focus` false shows the pill without making it key, as a drop target
+    /// during a menu bar drag: losing key closes the pill, which would drop
+    /// the target mid-drag.
+    func show(groups: [Group], on display: NSScreen? = nil, focus: Bool = true) {
         update(groups: groups)
         let mouse = NSEvent.mouseLocation
         guard let screen = display ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         let wasVisible = panel.isVisible
         let panel = layout(in: screen.visibleFrame)
         guard !wasVisible else { return }
+        guard focus else { panel.orderFrontRegardless(); return }
         panel.makeKeyAndOrderFront(nil)
         // With Keyboard navigation on, AppKit focuses the first button and draws
         // its focus ring.
