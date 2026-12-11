@@ -299,21 +299,30 @@ final class Enclosure {
                         let ids = chunk.filter { revealed?.id != $0 && runtime.excluded.contains($0) }
                         guard !ids.isEmpty else { return }
                         let began = ProcessInfo.processInfo.systemUptime
-                        try await runtime.setExcluded(runtime.excluded.subtracting(ids))
-                        Inventory.invalidate()
+                        // Under a still picture of the bar, so its icons don't visibly shift.
+                        let cover = await BarCover.show()
                         var pending = ids
-                        var shots = [String: Data]()
-                        for _ in 0..<14 where !pending.isEmpty {
-                            try? await Task.sleep(for: .milliseconds(80))
-                            for id in pending where await recapture(id, previous: &shots) { pending.remove(id) }
+                        do {
+                            try await runtime.setExcluded(runtime.excluded.subtracting(ids))
+                            Inventory.invalidate()
+                            var shots = [String: Data]()
+                            for _ in 0..<14 where !pending.isEmpty {
+                                try? await Task.sleep(for: .milliseconds(80))
+                                for id in pending where await recapture(id, previous: &shots) { pending.remove(id) }
+                            }
+                            try await runtime.setExcluded(runtime.excluded.union(ids))
+                            Inventory.invalidate()
+                        } catch {
+                            await cover?.remove()
+                            throw error
                         }
-                        try await runtime.setExcluded(runtime.excluded.union(ids))
-                        Inventory.invalidate()
+                        await cover?.remove()
                         let done = ProcessInfo.processInfo.systemUptime
                         // Also when it failed (in the overflow, say), so it isn't retried at once.
                         for id in ids { capturedAt[id] = done }
-                        Diagnostics.log(String(format: "Refreshed icons of %@ in %.2f s%@", ids.sorted().joined(separator: ", "), done - began,
-                                               pending.isEmpty ? "" : "; not seen: " + pending.sorted().joined(separator: ", ")))
+                        Diagnostics.log(String(format: "Refreshed icons of %@ in %.2f s%@%@", ids.sorted().joined(separator: ", "), done - began,
+                                               pending.isEmpty ? "" : "; not seen: " + pending.sorted().joined(separator: ", "),
+                                               cover == nil ? " (uncovered)" : ""))
                     }
                 } catch {
                     Diagnostics.log("Icon refresh: \(error.localizedDescription)")
