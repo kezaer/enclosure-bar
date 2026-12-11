@@ -11,10 +11,12 @@ final class MenuBarClickMonitor {
     enum BarDrag {
         case began
         case moved(CGPoint)
-        case ended(from: CGPoint, at: CGPoint)
+        /// `item` is the element pressed at the start: macOS moves the item
+        /// to follow the pointer, so its old place may hold another one by then.
+        case ended(item: AXUIElement?, at: CGPoint)
     }
     var onBarDrag: (BarDrag) -> Void = { _ in }
-    private var barDrag: (start: CGPoint, agent: pid_t?, windows: Set<Int>, began: Bool)?
+    private var barDrag: (item: AXUIElement?, agent: pid_t?, windows: Set<Int>, start: CGPoint, began: Bool)?
 
     init(open: @escaping () -> Void, dismiss: @escaping () -> Void) {
         self.open = open
@@ -60,7 +62,7 @@ final class MenuBarClickMonitor {
             guard event.modifierFlags.contains(.command), barScreen(at: point) != nil,
                   !isBlankBar(at: point), !isOwnStatusButton(at: point) else { return false }
             let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first?.processIdentifier
-            barDrag = (point, agent, agent.map(MenuBarOrder.agentWindows) ?? [], false)
+            barDrag = (AX.hitTest(point), agent, agent.map(MenuBarOrder.agentWindows) ?? [], point, false)
             return false
         case .leftMouseDragged:
             guard var drag = barDrag else { return false }
@@ -77,7 +79,7 @@ final class MenuBarClickMonitor {
             guard let drag = barDrag else { return false }
             barDrag = nil
             guard drag.began else { return false }
-            onBarDrag(.ended(from: drag.start, at: point))
+            onBarDrag(.ended(item: drag.item, at: point))
             return true
         default:
             return false

@@ -457,25 +457,30 @@ final class AppController: NSObject, NSApplicationDelegate {
             pill.show(groups: enclosure.pillGroups)
         case .moved(let point):
             if pillShownForBarDrag { pill.showDrop(at: point) }
-        case .ended(let start, let point):
+        case .ended(let item, let point):
             guard pillShownForBarDrag else { return }
             pillShownForBarDrag = false
             let position = pill.dropPosition(at: point)
             pill.hide()
-            if let position { hideFromBar(at: start, before: position?.groupID) }
+            if let position { hideFromBar(item, before: position?.groupID) }
         }
     }
 
-    /// Hides the menu bar item that was at `start`, in the pill before `before`.
-    private func hideFromBar(at start: CGPoint, before: String?) {
+    /// Hides the menu bar item whose element is `element` (or contains it),
+    /// in the pill before `before`.
+    private func hideFromBar(_ element: AXUIElement?, before: String?) {
         enclosure.perform { [self] in
             try await enclosure.endReveal()
-            // macOS puts the item back in its place after the drop.
-            try await Task.sleep(for: .milliseconds(300))
             var contents = try await enclosure.settingsContents(using: .unread)
+            let pressed = Array(sequence(first: element) { $0.flatMap { AX.element($0, "AXParent") } }.prefix(3).compactMap { $0 })
             func dragged() -> SettingsItem? {
-                guard let slot = contents.slots.first(where: { $0.rect.insetBy(dx: 0, dy: -4).contains(start) }) else { return nil }
-                return contents.items.first { $0.id == slot.id }
+                var slot = contents.slots.first { slot in pressed.contains { CFEqual($0, slot.item.element) } }
+                // Otherwise the app's only item.
+                if slot == nil, let pid = pressed.first.map(AX.pid) {
+                    let own = contents.slots.filter { AX.pid($0.item.element) == pid }
+                    if own.count == 1 { slot = own[0] }
+                }
+                return slot.flatMap { slot in contents.items.first { $0.id == slot.id } }
             }
             guard var item = dragged() else { throw BarError("Enclosure Bar couldn’t tell which item was dragged. Try again, or use Settings.") }
             // Whether a macOS item can be hidden depends on its System Settings switch.
