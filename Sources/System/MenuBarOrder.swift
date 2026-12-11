@@ -26,6 +26,9 @@ enum MenuBarOrder {
         }.sorted { $0.rect.midX < $1.rect.midX }
     }
 
+    /// Each display's menu bar items, left to right. Call off the main actor.
+    static func layouts() throws -> [[BarSlot]] { try slotsPerDisplay() }
+
     private static func slotsPerDisplay(owners: Set<String>? = nil) throws -> [[BarSlot]] {
         try Inventory.bars(includeOwn: true, owners: owners).map { bar in
             slots(in: bar.groups).filter { bar.frame.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }

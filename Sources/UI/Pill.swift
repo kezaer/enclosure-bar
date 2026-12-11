@@ -16,6 +16,8 @@ final class PillModel {
     var scrolls = false
     /// The entry being opened, drawn with a spinner.
     var opening: String?
+    /// The entry being dragged toward the menu bar, drawn dimmed.
+    var dragging: String?
     /// Each entry's frame in the hosting view, top-left origin, for right-clicks.
     @ObservationIgnored var frames = [String: CGRect]()
 
@@ -32,6 +34,9 @@ final class PillPanel {
 
     private var displayedGroups: [Group]?
     private var layoutArea: NSRect?
+    private var press: (entry: PillEntry, start: NSPoint)?
+    private var drag: PillDrag?
+    private let drop: (PillEntry, CGPoint) -> Void
 
     var isVisible: Bool { panel.isVisible }
     var wantsPreviews: Bool { panel.isVisible && model.opening == nil }
@@ -42,7 +47,10 @@ final class PillPanel {
         set { panel.contextMenu = newValue }
     }
 
-    init(open: @escaping (PillEntry) -> Void, openMenu: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void) {
+    /// `drop` gets the entry and where it was dropped on a menu bar, top-left origin.
+    init(open: @escaping (PillEntry) -> Void, openMenu: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void,
+         drop: @escaping (PillEntry, CGPoint) -> Void) {
+        self.drop = drop
         panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .popUpMenu
         panel.isOpaque = false
@@ -62,6 +70,41 @@ final class PillPanel {
             guard let entry = model.entry(at: point) else { return false }
             if model.opening == nil { openMenu(entry) }
             return true
+        }
+        panel.onLeftMouse = { [weak self] event in self?.track(event) ?? event }
+    }
+
+    /// Follows a left-button press on an app's icon. Past a few points it
+    /// becomes a drag to the menu bar, and the icon's button doesn't see the rest.
+    private func track(_ event: NSEvent) -> NSEvent? {
+        let mouse = NSEvent.mouseLocation
+        switch event.type {
+        case .leftMouseDown:
+            drag = nil
+            var point = host.convert(event.locationInWindow, from: nil)
+            if !host.isFlipped { point.y = host.bounds.height - point.y }
+            press = model.opening == nil ? model.entry(at: point).map { ($0, mouse) } : nil
+            return event
+        case .leftMouseDragged:
+            guard let press else { return event }
+            if drag == nil {
+                guard hypot(mouse.x - press.start.x, mouse.y - press.start.y) >= 5 else { return event }
+                drag = PillDrag(icon: press.entry.icon)
+                model.dragging = press.entry.id
+            }
+            drag?.move(to: mouse)
+            return nil
+        case .leftMouseUp:
+            defer { press = nil; drag = nil; model.dragging = nil }
+            guard let entry = press?.entry, let drag else { return event }
+            if let point = drag.finish(at: mouse) { drop(entry, point) }
+            // Release the button away from it, so it doesn't open the app.
+            return NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
+                                      modifierFlags: event.modifierFlags, timestamp: event.timestamp,
+                                      windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber,
+                                      clickCount: event.clickCount, pressure: 0) ?? event
+        default:
+            return event
         }
     }
 
@@ -128,6 +171,12 @@ final class PillPanel {
 
     func hide() {
         model.opening = nil
+        if let drag {
+            _ = drag.finish(at: .zero)
+            self.drag = nil
+            press = nil
+            model.dragging = nil
+        }
         guard panel.isVisible else { return }
         panel.orderOut(nil)
     }
@@ -137,6 +186,8 @@ final class PillPanel {
         var contextMenu: NSMenu?
         /// Handles a right-click on an app icon; false leaves it to `contextMenu`.
         var onSecondaryClick: (NSEvent) -> Bool = { _ in false }
+        /// Sees left-button events first; returns the event to deliver, if any.
+        var onLeftMouse: (NSEvent) -> NSEvent? = { $0 }
         override var canBecomeKey: Bool { true }
 
         // NSHostingView ignores its menu property, and the buttons take
@@ -144,6 +195,10 @@ final class PillPanel {
         override func sendEvent(_ event: NSEvent) {
             let rightClick = event.type == .rightMouseDown
                 || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+            if !rightClick, [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(event.type) {
+                if let event = onLeftMouse(event) { super.sendEvent(event) }
+                return
+            }
             guard rightClick else { return super.sendEvent(event) }
             if onSecondaryClick(event) { return }
             guard let contextMenu, let view = contentView else { return }
@@ -184,7 +239,7 @@ struct PillView: View {
             ForEach(model.entries) { entry in
                 PillButton(help: entry.name) { open(entry) } label: {
                     MenuIcon(image: entry.icon)
-                        .opacity(model.opening == entry.id ? 0.25 : 1)
+                        .opacity(model.opening == entry.id ? 0.25 : model.dragging == entry.id ? 0.35 : 1)
                         .overlay { if model.opening == entry.id { ProgressView().controlSize(.small) } }
                 }
                 .disabled(model.opening != nil)

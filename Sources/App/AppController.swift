@@ -16,7 +16,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private lazy var pill = PillPanel(
         open: { [weak self] entry in self?.open(entry) },
         openMenu: { [weak self] entry in self?.open(entry, secondary: true) },
-        openSettings: { [weak self] in self?.openSettings() })
+        openSettings: { [weak self] in self?.openSettings() },
+        drop: { [weak self] entry, point in self?.showOnBar(entry, at: point) })
     private var pillPreviews: Task<Void, Never>?
     private var settings: SettingsWindow?
     private var didReadRowCache = false
@@ -440,6 +441,31 @@ final class AppController: NSObject, NSApplicationDelegate {
         let window = SettingsWindow()
         window.prepare(cached: cachedSettings)
         preparedSettings = window
+    }
+
+    /// Shows an app dragged out of the pill, placed where it was dropped.
+    private func showOnBar(_ entry: PillEntry, at point: CGPoint) {
+        pill.hide()
+        guard quitState == .running, !preferences.isPaused else { return }
+        enclosure.perform { [self] in
+            try await enclosure.endReveal()
+            // Only the dropped app's switch matters, and `apply` reads it if needed.
+            let contents = try await enclosure.settingsContents(using: .unread)
+            let moving = contents.items.filter { $0.groupID == entry.groupID }
+            guard !moving.isEmpty else { throw BarError("\(entry.name) is no longer available.") }
+            if let reason = moving.lazy.compactMap(\.lockReason).first { throw BarError(reason) }
+            let hidden = Set(contents.hiddenGroups)
+            let onBar = Set(contents.slots.map(\.id))
+            var shown = contents.items.filter { !hidden.contains($0.groupID) && onBar.contains($0.id) }.map(\.id)
+            let x = Dictionary(contents.slots.map { ($0.id, $0.rect.midX) }, uniquingKeysWith: { first, _ in first })
+            let index = PillDrag.anchor(in: contents.slots, at: point).flatMap { anchor in
+                shown.firstIndex { x[$0, default: 0] >= anchor.rect.midX }
+            } ?? shown.firstIndex { SettingsItem.pinnedGroups.contains($0) } ?? shown.count
+            shown.insert(contentsOf: moving.map(\.id), at: index)
+            let choice = SettingsChoice(hiddenGroups: contents.hiddenGroups.filter { $0 != entry.groupID },
+                                        shown: shown, moved: Set(moving.map(\.id)))
+            _ = try await enclosure.apply(choice, to: contents)
+        }
     }
 
     @objc private func openAgents() { showSettings(agentsFirst: true) }

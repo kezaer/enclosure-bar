@@ -14,7 +14,9 @@ struct SettingsItem: Identifiable {
     var icon: NSImage
     let lockReason: String?
 
-    var isPinned: Bool { ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"].contains(groupID) }
+    /// Control Center and the clock stay at the right end of the menu bar.
+    static let pinnedGroups: Set<String> = ["com.apple.menuextra.controlcenter", "com.apple.menuextra.clock"]
+    var isPinned: Bool { Self.pinnedGroups.contains(groupID) }
 }
 
 struct SettingsContents {
