@@ -10,6 +10,7 @@ final class PillDrag {
     private var layouts = [[BarSlot]]()
     private var loading: Task<Void, Never>?
     private var pointer = NSPoint.zero
+    private var allowsBar = true
 
     init(icon: NSImage) {
         let size = NSSize(width: max(18, min(icon.size.width, 60)) + 12, height: 26)
@@ -39,7 +40,7 @@ final class PillDrag {
             let layouts = await Task.detached(priority: .userInitiated) { (try? MenuBarOrder.layouts()) ?? [] }.value
             guard let self, !Task.isCancelled else { return }
             self.layouts = layouts
-            self.move(to: self.pointer)
+            self.move(to: self.pointer, toBar: self.allowsBar)
         }
     }
 
@@ -56,15 +57,17 @@ final class PillDrag {
         return panel
     }
 
-    /// `point` is in screen coordinates, bottom-left origin.
-    func move(to point: NSPoint) {
+    /// `point` is in screen coordinates, bottom-left origin. `toBar` false
+    /// hides the menu bar marker, as when the pointer is back over the pill.
+    func move(to point: NSPoint, toBar: Bool = true) {
         pointer = point
+        allowsBar = toBar
         let size = ghost.frame.size
         // Below the pointer, so it doesn't cover the marker in the menu bar.
         ghost.setFrameOrigin(NSPoint(x: (point.x - size.width / 2).rounded(), y: (point.y - size.height - 14).rounded()))
         if !ghost.isVisible { ghost.orderFrontRegardless() }
 
-        guard let target = Self.barPoint(for: point), let layout = layouts.first(where: { Self.isOnBar($0, at: target) }) else {
+        guard toBar, let target = Self.barPoint(for: point), let layout = layouts.first(where: { Self.isOnBar($0, at: target) }) else {
             marker.orderOut(nil)
             return
         }

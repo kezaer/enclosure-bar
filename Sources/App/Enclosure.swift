@@ -851,6 +851,15 @@ final class Enclosure {
         })
     }
 
+    /// Moves a hidden group before `anchor` in the pill, or to the end.
+    func moveHidden(_ id: String, before anchor: String?) {
+        var groups = store.state.groups
+        guard let from = groups.firstIndex(where: { $0.id == id }) else { return }
+        let group = groups.remove(at: from)
+        groups.insert(group, at: anchor.flatMap { anchor in groups.firstIndex { $0.id == anchor } } ?? groups.count)
+        if groups.map(\.id) != store.state.groups.map(\.id) { store.state.groups = groups }
+    }
+
     func endReveal() async throws {
         previewAfterClose = nil
         revealWatch?.cancel()

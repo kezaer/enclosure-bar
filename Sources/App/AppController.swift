@@ -17,7 +17,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         open: { [weak self] entry in self?.open(entry) },
         openMenu: { [weak self] entry in self?.open(entry, secondary: true) },
         openSettings: { [weak self] in self?.openSettings() },
-        drop: { [weak self] entry, point in self?.showOnBar(entry, at: point) })
+        drop: { [weak self] entry, point in self?.showOnBar(entry, at: point) },
+        reorder: { [weak self] entry, before in self?.reorderPill(entry, before: before) })
     private var pillPreviews: Task<Void, Never>?
     private var settings: SettingsWindow?
     private var didReadRowCache = false
@@ -497,6 +498,15 @@ final class AppController: NSObject, NSApplicationDelegate {
             let onBar = Set(contents.slots.map(\.id))
             let shown = contents.items.filter { !hidden.contains($0.groupID) && onBar.contains($0.id) }.map(\.id)
             _ = try await enclosure.apply(SettingsChoice(hiddenGroups: hidden, shown: shown, moved: []), to: contents)
+            settings?.queueAppRefresh()
+        }
+    }
+
+    /// Moves an app within the pill. The pill stays open to show the new order.
+    private func reorderPill(_ entry: PillEntry, before: PillEntry?) {
+        enclosure.perform { [self] in
+            enclosure.moveHidden(entry.groupID, before: before?.groupID)
+            pill.refresh(groups: enclosure.pillGroups)
             settings?.queueAppRefresh()
         }
     }

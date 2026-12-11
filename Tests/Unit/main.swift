@@ -327,7 +327,7 @@ func pillLayoutTests() {
     let narrowDisplay = NSRect(x: -10000, y: -10000, width: 800, height: 600)
     let widthCap = narrowDisplay.width - 2 * UILayout.Pill.screenInset
     var menuOpened = [String]()
-    let pill = PillPanel(open: { _ in }, openMenu: { menuOpened.append($0.groupID) }, openSettings: {}, drop: { _, _ in })
+    let pill = PillPanel(open: { _ in }, openMenu: { menuOpened.append($0.groupID) }, openSettings: {}, drop: { _, _ in }, reorder: { _, _ in })
     pill.update(groups: groups)
 
     // A right-click on an app icon opens that app's menu; one on the

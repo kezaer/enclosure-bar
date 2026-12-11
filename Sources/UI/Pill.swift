@@ -41,6 +41,7 @@ final class PillPanel {
     private var press: (entry: PillEntry, start: NSPoint)?
     private var drag: PillDrag?
     private let drop: (PillEntry, CGPoint) -> Void
+    private let reorder: (PillEntry, PillEntry?) -> Void
 
     var isVisible: Bool { panel.isVisible }
     var wantsPreviews: Bool { panel.isVisible && model.opening == nil }
@@ -51,10 +52,13 @@ final class PillPanel {
         set { panel.contextMenu = newValue }
     }
 
-    /// `drop` gets the entry and where it was dropped on a menu bar, top-left origin.
+    /// `drop` gets the entry and where it was dropped on a menu bar, top-left
+    /// origin. `reorder` gets an entry dropped back in the pill and the entry
+    /// it goes before, nil for the end.
     init(open: @escaping (PillEntry) -> Void, openMenu: @escaping (PillEntry) -> Void, openSettings: @escaping () -> Void,
-         drop: @escaping (PillEntry, CGPoint) -> Void) {
+         drop: @escaping (PillEntry, CGPoint) -> Void, reorder: @escaping (PillEntry, PillEntry?) -> Void) {
         self.drop = drop
+        self.reorder = reorder
         panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .popUpMenu
         panel.isOpaque = false
@@ -96,12 +100,19 @@ final class PillPanel {
                 drag = PillDrag(icon: press.entry.icon)
                 model.dragging = press.entry.id
             }
-            drag?.move(to: mouse)
+            let target = reorderTarget(for: press.entry, at: mouse)
+            model.receivingDrop = target != nil
+            model.dropBefore = target??.id
+            drag?.move(to: mouse, toBar: !isOverPill(mouse))
             return nil
         case .leftMouseUp:
-            defer { press = nil; drag = nil; model.dragging = nil }
+            defer { press = nil; drag = nil; model.dragging = nil; model.receivingDrop = false }
             guard let entry = press?.entry, let drag else { return event }
-            if let point = drag.finish(at: mouse) { drop(entry, point) }
+            let overPill = isOverPill(mouse)
+            let target = reorderTarget(for: entry, at: mouse)
+            let point = drag.finish(at: mouse)
+            if let target { reorder(entry, target) }
+            else if !overPill, let point { drop(entry, point) }
             // Release the button away from it, so it doesn't open the app.
             return NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
                                       modifierFlags: event.modifierFlags, timestamp: event.timestamp,
@@ -181,6 +192,27 @@ final class PillPanel {
         return .some(model.entries.first { (model.frames[$0.id]?.midX ?? 0) > local.x })
     }
 
+    private func isOverPill(_ mouse: NSPoint) -> Bool {
+        let inset = UILayout.Pill.shadowRoom - 8
+        return panel.isVisible && panel.frame.insetBy(dx: inset, dy: inset).contains(mouse)
+    }
+
+    /// Where an entry dragged within the pill would go: nil when the pointer
+    /// isn't over the pill or the drop would leave the order as it is.
+    private func reorderTarget(for entry: PillEntry, at mouse: NSPoint) -> PillEntry?? {
+        guard let primary = NSScreen.screens.first,
+              let position = dropPosition(at: CGPoint(x: mouse.x, y: primary.frame.maxY - mouse.y)) else { return nil }
+        let entries = model.entries
+        guard let last = entries.lastIndex(where: { $0.groupID == entry.groupID }) else { return nil }
+        if let before = position {
+            if before.groupID == entry.groupID { return nil }
+            if entries.indices.contains(last + 1), entries[last + 1].id == before.id { return nil }
+        } else if last == entries.count - 1 {
+            return nil
+        }
+        return .some(position)
+    }
+
     /// Highlights the pill while a menu bar item is dragged over it.
     func showDrop(at point: CGPoint?) {
         let position = point.flatMap(dropPosition(at:))
@@ -255,7 +287,8 @@ struct PillView: View {
         }
         .glassEffect(.regular, in: .capsule)
         .overlay {
-            if model.receivingDrop { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) }
+            // Only for items coming from the menu bar, not for reordering.
+            if model.receivingDrop && model.dragging == nil { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) }
         }
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .padding(UILayout.Pill.shadowRoom)
