@@ -65,7 +65,7 @@ struct AgentSetupView: View {
             await reload()
             if !Task.isCancelled { busy = false }
             // Agents connected before the command came with them get it now.
-            if !onboarding, preferences.allowAgents, rows.contains(where: \.hasInstall) { installCommand() }
+            if !onboarding, command == nil, preferences.allowAgents, rows.contains(where: \.hasInstall) { installCommand() }
         }
     }
 
@@ -149,7 +149,6 @@ struct AgentSetupView: View {
     }
 
     private func installCommand() {
-        guard command == nil else { return }
         perform { [installer] in try installer.installCommand() }
     }
 
@@ -158,7 +157,7 @@ struct AgentSetupView: View {
             var errors: [String] = []
             // Agents without MCP tools use the command, so installing adds it too.
             if action == .install {
-                do { try installer.installCommand() } catch { errors.append("enclosure-bar command: \(error.localizedDescription)") }
+                do { try installer.installCommand() } catch { errors.append("Enclosure Bar CLI setup: \(error.localizedDescription)") }
             }
             for p in AgentProvider.allCases where providers.contains(p) {
                 do { try installer.apply(action, to: p, mcp: true) }

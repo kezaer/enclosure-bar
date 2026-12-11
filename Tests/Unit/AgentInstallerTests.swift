@@ -97,9 +97,48 @@ func agentInstallerTests() {
                "removing a provider's linked skill leaves the shared copy installed")
         try write("", installer.executable)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: installer.executable.path)
+        let localBin = home.appendingPathComponent(".local/bin")
+        let command = localBin.appendingPathComponent("enclosure-bar")
+        let alias = localBin.appendingPathComponent("enclosurebar")
+        func destination(_ link: URL) -> String? { try? fm.destinationOfSymbolicLink(atPath: link.path) }
+
+        installer.refreshInstalled()
+        expect(!fm.fileExists(atPath: localBin.path), "refresh leaves the CLI uninstalled when only the skill is set up")
+
+        installer.systemBinDirectories = [bin.path]
+        let occupiedAlias = bin.appendingPathComponent("enclosurebar")
+        let missingTarget = home.appendingPathComponent("missing-command")
+        try fm.createSymbolicLink(at: occupiedAlias, withDestinationURL: missingTarget)
         try installer.installCommand()
         try installer.installCommand()
-        expect(installer.installedCommand?.lastPathComponent == "enclosure-bar", "user-local CLI symlink")
+        expect(installer.installedCommand?.path == command.path && destination(command) == installer.executable.path &&
+               destination(alias) == installer.executable.path, "CLI setup idempotently installs both names in the available directory")
+        expect(destination(occupiedAlias) == missingTarget.path && destination(bin.appendingPathComponent("enclosure-bar")) == nil,
+               "fresh setup skips the directory with an unrelated dangling alias")
+
+        try fm.removeItem(at: alias)
+        installer.refreshInstalled()
+        expect(destination(alias) == installer.executable.path, "refresh adds the alias alongside the existing command")
+        try fm.removeItem(at: alias)
+        try write("other command", alias)
+        installer.refreshInstalled()
+        do { try installer.installCommand(); expect(false, "CLI setup reports the occupied alias") } catch {}
+        expect((try? String(contentsOf: alias, encoding: .utf8)) == "other command" &&
+               destination(command) == installer.executable.path, "refresh and setup preserve an unrelated file at the alias")
+
+        try fm.removeItem(at: localBin)
+        let brewPrefix = home.appendingPathComponent("brew")
+        let brewBin = brewPrefix.appendingPathComponent("bin")
+        try fm.createDirectory(at: brewBin, withIntermediateDirectories: true)
+        try fm.createDirectory(at: brewPrefix.appendingPathComponent("Caskroom/enclosure-bar/1.3.16"), withIntermediateDirectories: true)
+        let brewCommand = brewBin.appendingPathComponent("enclosure-bar")
+        let brewAlias = brewBin.appendingPathComponent("enclosurebar")
+        try fm.createSymbolicLink(at: brewCommand, withDestinationURL: installer.executable)
+        installer.systemBinDirectories = [brewBin.path]
+        installer.refreshInstalled()
+        try installer.installCommand()
+        expect(destination(brewCommand) == installer.executable.path && destination(brewAlias) == nil &&
+               !fm.fileExists(atPath: localBin.path), "the cask supplies the alias for a Homebrew-installed command")
 
         // Gemini CLI installs move to where Antigravity CLI reads them.
         let geminiSkill = home.appendingPathComponent(".gemini/skills/enclosure-bar/SKILL.md")

@@ -233,6 +233,11 @@ struct AgentInstaller {
     }
 
     func refreshInstalled() {
+        do {
+            try withLock {
+                if let command = installedCommand { try installCommandAlias(beside: command) }
+            }
+        } catch { Diagnostics.log("enclosurebar alias update: \(error.localizedDescription)") }
         do { try moveGeminiInstall() }
         catch { Diagnostics.log("Antigravity CLI move: \(error.localizedDescription)") }
         for provider in AgentProvider.allCases {
@@ -272,18 +277,57 @@ struct AgentInstaller {
     }
 
     var installedCommand: URL? {
-        binDirectories.map { $0.appendingPathComponent("enclosure-bar") }.first {
-            $0.resolvingSymlinksInPath() == executable && fm.isExecutableFile(atPath: $0.path)
-        }
+        binDirectories.lazy.map { $0.appendingPathComponent("enclosure-bar") }.first(where: linksToExecutable)
+    }
+
+    private func linksToExecutable(_ link: URL) -> Bool {
+        (try? fm.destinationOfSymbolicLink(atPath: link.path)) != nil &&
+            fm.isExecutableFile(atPath: link.path) &&
+            link.resolvingSymlinksInPath().path == executable.resolvingSymlinksInPath().path
+    }
+
+    private func hasEntry(_ url: URL) -> Bool {
+        // lstat also finds dangling links, which still occupy the name.
+        var info = stat()
+        return lstat(url.path, &info) == 0 || errno != ENOENT
+    }
+
+    private func hasHomebrewCask(in directory: URL) -> Bool {
+        let cask = directory.deletingLastPathComponent().appendingPathComponent("Caskroom/enclosure-bar")
+        var isDirectory: ObjCBool = false
+        return fm.fileExists(atPath: cask.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    private func installCommandAlias(beside command: URL) throws {
+        let directory = command.deletingLastPathComponent()
+        // The cask owns both links in its prefix, including on upgrade.
+        guard !hasHomebrewCask(in: directory) else { return }
+        let alias = directory.appendingPathComponent("enclosurebar")
+        guard !linksToExecutable(alias) else { return }
+        guard !hasEntry(alias) else { throw BarError("Cannot install enclosurebar because \(alias.path) is already in use.") }
+        try fm.createSymbolicLink(at: alias, withDestinationURL: executable)
     }
 
     func installCommand() throws {
         try withLock {
-            if installedCommand != nil { return }
-            let directory = binDirectories.first { fm.isWritableFile(atPath: $0.path) } ?? home.appendingPathComponent(".local/bin")
+            if let command = installedCommand {
+                try installCommandAlias(beside: command)
+                return
+            }
+            let localBin = home.appendingPathComponent(".local/bin")
+            guard let directory = binDirectories.first(where: { directory in
+                guard directory == localBin || fm.isWritableFile(atPath: directory.path),
+                      !hasHomebrewCask(in: directory) else { return false }
+                let alias = directory.appendingPathComponent("enclosurebar")
+                return !hasEntry(directory.appendingPathComponent("enclosure-bar")) &&
+                    (!hasEntry(alias) || linksToExecutable(alias))
+            }) else {
+                throw BarError("No available directory for the enclosure-bar and enclosurebar commands.")
+            }
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
             let link = directory.appendingPathComponent("enclosure-bar")
             try fm.createSymbolicLink(at: link, withDestinationURL: executable)
+            try installCommandAlias(beside: link)
         }
     }
 }
