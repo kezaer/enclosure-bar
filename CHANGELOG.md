@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.13
+
+- Hidden apps' icons stay up to date in Enclosure Bar, including notification counts and status changes. macOS doesn't draw hidden icons, so about every two minutes Enclosure Bar shows them in the menu bar for a moment, three at a time, to take a new picture. It waits while the pointer is near the menu bar or a mouse button is held. Wi‑Fi, Sound and Kilobat are not included.
+- Opening an app from Enclosure Bar always takes a new picture of its icon.
+- To try other timing: `defaults write io.github.kezaer.enclosure-bar IconRefresh popout` (when Enclosure Bar opens), `idle` (after 30 seconds without input) or `off`.
+
 ## 1.3.12
 
 - Placing an app dragged out of Enclosure Bar waits for you to stop moving the mouse before each of its own drags. Before, its drag and your movement could pull the pointer back and forth until macOS gave up with "macOS couldn’t place … there." It also tries one more time before giving up.
