@@ -67,4 +67,6 @@ macOS only lets apps reorder menu bar items by a Command-drag. `MenuBarOrder` sy
 
 ## Releases
 
+`enclosurebar update` and `enclosure-bar update` enter `UpdateCLI` before the GUI starts. Both resolve the enclosing app through the executable symlink. A command-line Sparkle user driver uses the same feed and public key as the app. Checks use Sparkle’s information-only API. Installation checks the agent session journal before starting and again before relaunch. The command reads the replaced bundle’s Info.plist directly to verify the installed version and build.
+
 `release.sh` builds, notarizes and staples the app, then publishes three files to a GitHub release: the zip (the archive Sparkle updates from, listed in `appcast.xml`), a disk image for manual installs (`make-dmg.sh`, notarized separately) and the update feed. It then runs `bump-cask.sh`, which points the Homebrew cask in `kezaer/homebrew-tap` at the published zip; if that step fails, run it again by hand.

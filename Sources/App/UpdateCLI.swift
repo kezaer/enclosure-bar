@@ -5,7 +5,7 @@ struct UpdateCLI {
     static let help = """
     Usage: enclosurebar update [--check] [--json]
     Install the latest compatible Enclosure Bar release and restart a running copy.
-    Use --check to report availability without installing. Both command names work.
+    Use --check to report availability without installing. Also available as enclosure-bar update.
     """
 
     struct Version: Equatable {
