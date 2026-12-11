@@ -29,6 +29,16 @@ enum MenuBarOrder {
     /// Each display's menu bar items, left to right. Call off the main actor.
     static func layouts() throws -> [[BarSlot]] { try slotsPerDisplay() }
 
+    /// The item at `point`, or the nearest one within a few points, as a
+    /// press between two icons can land in the gap. Call off the main actor.
+    static func slotID(at point: CGPoint) throws -> String? {
+        let slots = try slotsPerDisplay().joined().filter { point.y >= $0.rect.minY - 6 && point.y <= $0.rect.maxY + 6 }
+        func distance(_ slot: BarSlot) -> CGFloat {
+            point.x < slot.rect.minX ? slot.rect.minX - point.x : point.x > slot.rect.maxX ? point.x - slot.rect.maxX : 0
+        }
+        return slots.filter { distance($0) <= 6 }.min { distance($0) < distance($1) }?.id
+    }
+
     private static func slotsPerDisplay(owners: Set<String>? = nil) throws -> [[BarSlot]] {
         try Inventory.bars(includeOwn: true, owners: owners).map { bar in
             slots(in: bar.groups).filter { bar.frame.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) }

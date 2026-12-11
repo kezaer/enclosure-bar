@@ -456,23 +456,26 @@ final class AppController: NSObject, NSApplicationDelegate {
             pill.show(groups: enclosure.pillGroups)
         case .moved(let point):
             if pillShownForBarDrag { pill.showDrop(at: point) }
-        case .ended(let item, let point):
+        case .ended(let slot, let item, let point):
             guard pillShownForBarDrag else { return }
             pillShownForBarDrag = false
             let position = pill.dropPosition(at: point)
             pill.hide()
-            if let position { hideFromBar(item, before: position?.groupID) }
+            if let position { hideFromBar(slot: slot, element: item, before: position?.groupID) }
+            else { slot.cancel() }
         }
     }
 
-    /// Hides the menu bar item whose element is `element` (or contains it),
-    /// in the pill before `before`.
-    private func hideFromBar(_ element: AXUIElement?, before: String?) {
+    /// Hides the dragged menu bar item, in the pill before `before`. The item
+    /// is the slot read at the press, else the one whose element was pressed.
+    private func hideFromBar(slot slotRead: Task<String?, Never>, element: AXUIElement?, before: String?) {
         enclosure.perform { [self] in
             try await enclosure.endReveal()
+            let slotID = await slotRead.value
             var contents = try await enclosure.settingsContents(using: .unread)
             let pressed = Array(sequence(first: element) { $0.flatMap { AX.element($0, "AXParent") } }.prefix(3).compactMap { $0 })
             func dragged() -> SettingsItem? {
+                if let slotID, let item = contents.items.first(where: { $0.id == slotID }) { return item }
                 var slot = contents.slots.first { slot in pressed.contains { CFEqual($0, slot.item.element) } }
                 // Otherwise the app's only item.
                 if slot == nil, let pid = pressed.first.map(AX.pid) {
