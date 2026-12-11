@@ -47,7 +47,7 @@ func agentTests() async {
         expect(AgentControl.needsSwitches(["app.installed", "app.build"], isOutside: { where_[$0] }), "a build outside /Applications needs switches")
         expect(AgentControl.needsSwitches(["app.unknown"], isOutside: { where_[$0] }), "an app macOS doesn't know yet is treated as a fresh build")
         expect(inventory.matches("test.a").count == 2 && inventory.matches("test.a|one").count == 1, "resolve item and bundle selectors")
-        UserDefaults.standard.register(defaults: ["ClearedCutOffSnapshots": true])
+        UserDefaults.standard.register(defaults: ["ClearedCutOffSnapshots": true, "FlattenedTransparentSnapshots": true])
         let service = FakeVisibility()
         let runtime = RuntimeVisibility(service: service, bundleURL: URL(fileURLWithPath: "/Applications/Test.app"))
         let enclosure = Enclosure(runtime: runtime)
