@@ -18,7 +18,9 @@ enum LivePillSignals {
             // The power preference is absent on macOS 27. Read the controller
             // state without starting a Bluetooth manager or connecting to devices.
             let arguments = ["SPBluetoothDataType", "-json", "-detailLevel", "mini"]
-            guard let data = await StatusCommand.output("/usr/sbin/system_profiler", arguments) else { return nil }
+            // A cold report can take over a second under load. It runs
+            // independently of the other adapters and is cancelled on close.
+            guard let data = await StatusCommand.output("/usr/sbin/system_profiler", arguments, timeout: .seconds(3)) else { return nil }
             return .bluetooth(data)
         }
     }

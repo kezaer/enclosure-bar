@@ -126,7 +126,7 @@ func livePillLifetimeTests() async {
     let current = LivePillIcon(shape: .wifi(bars: 2), help: "Wi-Fi · Connected, fair signal")
     let stale = LivePillIcon(shape: .symbol("wifi.slash"), help: "Wi-Fi · Off")
     let timeout = Task {
-        try? await Task.sleep(for: .seconds(8))
+        try? await Task.sleep(for: .seconds(20))
         starts.finish()
     }
     defer { timeout.cancel() }
@@ -167,7 +167,7 @@ func livePillLifetimeTests() async {
 }
 
 func statusCommandTests() async {
-    let sample = await StatusCommand.output("/bin/echo", ["ready"])
+    let sample = await StatusCommand.output("/bin/echo", ["ready"], timeout: .seconds(3))
     expect(sample == Data("ready\n".utf8), "read a small command response")
     let failure = await StatusCommand.output("/usr/bin/false", [])
     expect(failure == nil, "unsuccessful commands are ignored")

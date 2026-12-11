@@ -19,7 +19,13 @@ if [ -n "${EB_LIVE_ICON_PROBE:-}" ]; then
     "$out/unit-tests" --probe-live-icons "$EB_LIVE_ICON_PROBE"
 fi
 mkdir "$out/home"
-env HOME="$out/home" CFFIXED_USER_HOME="$out/home" "$out/unit-tests"
+set -o pipefail
+env HOME="$out/home" CFFIXED_USER_HOME="$out/home" "$out/unit-tests" | tee "$out/results"
+if ! grep -qx 'All unit tests passed' "$out/results"; then
+    echo "FAIL: the test process exited before completing the suite" >&2
+    exit 1
+fi
+set +o pipefail
 prefs_after=$(ls ~/Library/Preferences | grep -i -E "$ours" | sort)
 added=$(comm -13 <(echo "$prefs_before") <(echo "$prefs_after"))
 if [ -n "$added" ]; then
