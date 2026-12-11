@@ -567,9 +567,10 @@ final class Enclosure {
             if placement.expanded { neededOverflow.insert(overflowKey) }
             else if placement.rect != nil { neededOverflow.remove(overflowKey) }
             expandedOverflow = placement.expanded
-            // Capture a missing icon once the menu closes. Photographing the
-            // newly inserted button here delays the user's actual press.
-            if let rect = placement.rect, !expandedOverflow, glyph.needsCapture {
+            // Refresh the icon once the menu closes: hidden icons aren't drawn
+            // anywhere, so this is when a changed one (a count, a status) can
+            // be seen. Photographing it here would delay the user's press.
+            if let rect = placement.rect, !expandedOverflow {
                 previewAfterClose = (group.id, glyphIndex, item, rect)
             }
             beforePress()
