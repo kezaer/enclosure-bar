@@ -23,6 +23,7 @@ Or download the disk image from the [latest release](https://github.com/kezaer/e
 
 - Click an item in Settings to move it between the menu bar and Enclosure Bar. Drag to reorder.
 - Drag an app out of Enclosure Bar onto the menu bar to show it there, where you drop it.
+- Command-drag a menu bar item into Enclosure Bar to hide it.
 - Right-click Enclosure Bar or its menu bar icon for Settings, Pause and Quit.
 - Quitting shows every hidden item again.
 - While apps are hidden, macOS also hides menu bar apps that run from outside /Applications, and clicking the clock doesn't open Notification Center. Both come from the macOS mechanism Enclosure Bar uses to hide apps.

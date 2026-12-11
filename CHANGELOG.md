@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.8
+
+- Drag an app out of Enclosure Bar onto the menu bar to show it there. A line in the menu bar shows where it will go, and it lands where you drop it.
+- Command-drag a menu bar item and Enclosure Bar opens below it. Drop the item into Enclosure Bar to hide it there, in the place you drop it. Items that can't be hidden show why.
+
 ## 1.3.7
 
 - Agents: new `click_item` command (`enclosure-bar ctl click_item --bundle-id …` and the MCP tool). Inside a test session it clicks an app's status item once, showing it first if it is hidden or in overflow, and returns the item's frame. It refuses apps with several status items. The agent skill now uses it.
