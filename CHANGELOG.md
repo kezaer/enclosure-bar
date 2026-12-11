@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.12
+
+- Placing an app dragged out of Enclosure Bar waits for you to stop moving the mouse before each of its own drags. Before, its drag and your movement could pull the pointer back and forth until macOS gave up with "macOS couldn’t place … there." It also tries one more time before giving up.
+- Dropping a menu bar item into Enclosure Bar is more reliable: Enclosure Bar retries reading which item you pressed, and keeps the drop target open even if another window takes focus during the drag.
+
 ## 1.3.11
 
 - Drag an app within Enclosure Bar to change its place there. A line shows where it will go.
