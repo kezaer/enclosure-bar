@@ -51,3 +51,48 @@ func menuBarDropTests(pill: PillPanel, panel: NSPanel, area: NSRect) {
     expect(pill.dropPosition(at: quartz(x, panel.frame.minY - 2)) == nil, "release below pill cancels")
     expect(drag.release(at: target) == .ended(groupID: "other.app", at: target), "original app delivered at release")
 }
+
+/// Optional read-only integration check. Use real AX elements but pass events
+/// straight to an unregistered monitor. Never post input or open the pill.
+@MainActor
+func probeMenuBarDrags() throws {
+    let display = CGDisplayBounds(CGMainDisplayID())
+    let slots = try MenuBarOrder.layouts().flatMap { $0 }.filter { slot in
+        display.contains(CGPoint(x: slot.rect.midX, y: slot.rect.midY)) &&
+        !slot.id.hasPrefix("io.github.kezaer.enclosure-bar") &&
+        AX.isButton(of: AX.pid(slot.item.element), centeredIn: slot.rect)
+    }
+    guard !slots.isEmpty else { throw BarError("No visible status items to probe.") }
+    let monitor = MenuBarClickMonitor(open: { expect(false, "opened on a drag") }, dismiss: {})
+    var changes = [MenuBarDrag.Change]()
+    monitor.onBarDrag = { changes.append($0) }
+    func send(_ type: CGEventType, _ point: CGPoint, local: Bool = false) throws {
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+        else { throw BarError("Cannot create an in-memory event.") }
+        event.flags = .maskCommand
+        event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        guard let mouse = NSEvent(cgEvent: event) else { throw BarError("Cannot convert an in-memory event.") }
+        monitor.handle(mouse, local: local)
+    }
+    for slot in slots {
+        let id = String(slot.id.prefix { $0 != "|" })
+        for top in [true, false] {
+            changes.removeAll()
+            let press = CGPoint(x: slot.rect.midX, y: top ? display.minY + 1 : slot.rect.midY)
+            let sideways = CGPoint(x: display.midX, y: press.y)
+            let down = CGPoint(x: sideways.x, y: display.minY + 60)
+            try send(.leftMouseDown, press)
+            try send(.leftMouseDragged, sideways)
+            try send(.leftMouseDragged, down, local: top)
+            try send(.leftMouseUp, down, local: top)
+            expect(changes == [.began(sideways), .moved(down), .ended(groupID: id, at: down)],
+                   "drag for \(id) from \(press) gave \(changes)")
+        }
+    }
+    changes.removeAll()
+    try send(.leftMouseDown, CGPoint(x: display.minX + 22, y: display.minY + 10))
+    try send(.leftMouseDragged, CGPoint(x: display.midX, y: display.minY + 60))
+    try send(.leftMouseUp, CGPoint(x: display.midX, y: display.minY + 60))
+    expect(changes.isEmpty, "dragging the Apple menu is not a status item gesture")
+    print("Replayed \(slots.count * 2) sideways drags across \(slots.count) visible status items, \(failures) failures")
+}

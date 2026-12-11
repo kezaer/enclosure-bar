@@ -99,6 +99,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
                                         dismiss: { [weak self] in self?.pill.hide() })
         barClicks?.onBarDrag = { [weak self] in self?.barDrag($0) }
+        barClicks?.start()
 
         Task {
             let diskRows = await Task.detached(priority: .utility) { SettingsRowCache.read() }.value
@@ -463,12 +464,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             try await enclosure.endReveal()
             // A horizontal move can leave the old wrappers at different slots.
             Inventory.invalidate()
-            var contents = try await enclosure.settingsContents(using: .unread)
+            // A macOS item's availability depends on its System Settings switch.
+            let contents = try await enclosure.settingsContents(using: groupID.hasPrefix("com.apple.") ? nil : .unread)
             guard !contents.hiddenGroups.contains(groupID) else { return }
-            if groupID.hasPrefix("com.apple.") {
-                // A macOS item's availability depends on its System Settings switch.
-                contents = try await enclosure.settingsContents()
-            }
             guard let item = contents.items.first(where: { $0.groupID == groupID }) else {
                 Diagnostics.log("Drop into pill: pressed group \(groupID) unavailable")
                 throw BarError("The item you dragged is no longer available.")

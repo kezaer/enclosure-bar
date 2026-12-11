@@ -13,6 +13,10 @@ final class MenuBarClickMonitor {
     init(open: @escaping () -> Void, dismiss: @escaping () -> Void) {
         self.open = open
         self.dismiss = dismiss
+    }
+
+    func start() {
+        guard monitors.isEmpty else { return }
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .leftMouseDragged]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event, local: false) }
@@ -23,7 +27,7 @@ final class MenuBarClickMonitor {
         }) { monitors.append(local) }
     }
 
-    private func handle(_ event: NSEvent, local: Bool) {
+    func handle(_ event: NSEvent, local: Bool) {
         // CGEvent and AX share the top-left Quartz coordinate system.
         guard let point = event.cgEvent?.location else { return }
         // AppKit can deliver the end of a global drag to a local window.
