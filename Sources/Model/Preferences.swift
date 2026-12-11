@@ -98,7 +98,7 @@ final class Preferences {
     /// from `defaults write io.github.kezaer.enclosure-bar IconRefresh …`.
     enum IconRefresh: String { case popout, periodic, idle, off }
     var iconRefresh: IconRefresh {
-        UserDefaults.standard.string(forKey: "IconRefresh").flatMap(IconRefresh.init) ?? .periodic
+        UserDefaults.standard.string(forKey: "IconRefresh").flatMap(IconRefresh.init) ?? .off
     }
 
     /// Not saved: Enclosure Bar hides apps again at the next launch.
