@@ -21,7 +21,6 @@ trap 'detach && rm -rf "$work"' EXIT
 # A writable image first, so Finder can save the window layout into it.
 mkdir "$work/stage"
 ditto "$app" "$work/stage/$name.app"
-SetFile -a E "$work/stage/$name.app"
 ln -s /Applications "$work/stage/Applications"
 app_x=150; app_y=196; applications_x=460; applications_y=196
 swiftc "$(dirname "$0")/Assets/render-dmg-background.swift" -o "$work/render-dmg" 2>/dev/null
@@ -55,6 +54,9 @@ tell application "Finder"
     close w
 end tell
 EOF
+# Finder metadata on the signed app (including a forced hidden extension)
+# breaks strict signature verification even when the bundle contents match.
+codesign --verify --deep --strict "$mount/$name.app"
 sync
 detach
 
