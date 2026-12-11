@@ -34,10 +34,10 @@ func livePillIconTests() {
            "a positive transmit rate and RSSI provide link evidence without a station mode")
 
     let charging = LivePillIcon.battery(current: 36, maximum: 80, charging: true)
-    expect(charging?.shape == .symbol("battery.100percent.bolt") && charging?.help == "Battery · 45%, charging",
+    expect(charging?.shape == .battery(percent: 45, charging: true) && charging?.help == "Battery · 45%, charging",
            "charging changes the symbol and keeps the actual charge in the label")
-    expect(LivePillIcon.battery(current: 90, maximum: 100, charging: false)?.shape == .symbol("battery.100percent"),
-           "battery charge maps to the nearest quarter")
+    expect(LivePillIcon.battery(current: 90, maximum: 100, charging: false)?.shape == .battery(percent: 90, charging: false),
+           "battery fill follows the actual charge")
     expect(LivePillIcon.battery(current: 0, maximum: 0, charging: false) == nil, "zero capacity is unknown")
     expect(LivePillIcon.battery(current: 11, maximum: 10, charging: false) == nil, "invalid charge is unknown")
 

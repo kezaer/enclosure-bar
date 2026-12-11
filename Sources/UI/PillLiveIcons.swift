@@ -77,6 +77,8 @@ enum LivePillImage {
             // Use the middle of each range to avoid rounding at the layer boundaries.
             let strength: Double = switch bars { case 0: 0; case 1: 0.25; case 2: 0.6; default: 1 }
             image = symbol(NSImage(systemSymbolName: "wifi", variableValue: strength, accessibilityDescription: nil))
+        case .battery(let percent, let charging):
+            image = battery(percent: percent, charging: charging)
         case .bluetooth(let on):
             image = bluetooth(on: on)
         }
@@ -87,6 +89,45 @@ enum LivePillImage {
 
     private static func symbol(_ image: NSImage?) -> NSImage? {
         image?.withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
+    }
+
+    /// The system charging symbol always appears full. Cut the bolt out of
+    /// the actual charge level so both are readable at menu bar size.
+    private static func battery(percent: Int, charging: Bool) -> NSImage {
+        NSImage(size: NSSize(width: 26, height: 18), flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.setStrokeColor(NSColor.black.cgColor)
+            context.setFillColor(NSColor.black.cgColor)
+            context.setLineWidth(1.2)
+            context.setAlpha(0.65)
+            let body = CGRect(x: 1, y: 3.5, width: 21.5, height: 11)
+            context.addPath(CGPath(roundedRect: body, cornerWidth: 3, cornerHeight: 3, transform: nil))
+            context.strokePath()
+            context.fillEllipse(in: CGRect(x: 24, y: 7, width: 1.6, height: 4))
+            context.setAlpha(1)
+            var fill = body.insetBy(dx: 1.5, dy: 1.5)
+            fill.size.width *= CGFloat(percent) / 100
+            if percent > 0 {
+                fill.size.width = max(1, fill.width)
+                context.addPath(CGPath(roundedRect: fill, cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
+                context.fillPath()
+            }
+            if charging {
+                let bolt = CGMutablePath()
+                bolt.addLines(between: [CGPoint(x: 14, y: 17), CGPoint(x: 7, y: 8), CGPoint(x: 11, y: 8),
+                                        CGPoint(x: 9.5, y: 1), CGPoint(x: 16.5, y: 10), CGPoint(x: 12.5, y: 10)])
+                bolt.closeSubpath()
+                context.setLineJoin(.round)
+                context.setLineWidth(2)
+                context.setBlendMode(.clear)
+                context.addPath(bolt)
+                context.drawPath(using: .fillStroke)
+                context.setBlendMode(.normal)
+                context.addPath(bolt)
+                context.fillPath()
+            }
+            return true
+        }
     }
 
     private static func bluetooth(on: Bool) -> NSImage {

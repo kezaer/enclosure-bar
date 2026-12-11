@@ -17,6 +17,7 @@ struct LivePillIcon: Equatable, Sendable {
     enum Shape: Hashable, Sendable {
         case symbol(String)
         case wifi(bars: Int)
+        case battery(percent: Int, charging: Bool)
         case bluetooth(on: Bool)
     }
 
@@ -39,10 +40,8 @@ struct LivePillIcon: Equatable, Sendable {
     static func battery(current: Int, maximum: Int, charging: Bool) -> Self? {
         guard maximum > 0, (0...maximum).contains(current) else { return nil }
         let percent = Int((Double(current) / Double(maximum) * 100).rounded())
-        let level = ((percent + 12) / 25) * 25
-        let symbol = charging ? "battery.100percent.bolt" : "battery.\(level)percent"
         let status = charging ? ", charging" : ""
-        return Self(shape: .symbol(symbol), help: "Battery · \(percent)%\(status)")
+        return Self(shape: .battery(percent: percent, charging: charging), help: "Battery · \(percent)%\(status)")
     }
 
     /// A valid output device can have no usable scalar volume (for example, HDMI).

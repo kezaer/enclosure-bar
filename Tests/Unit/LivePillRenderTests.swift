@@ -7,8 +7,8 @@ import SwiftUI
 func livePillRenderTests() {
     let variants: [[LivePillIcon.Shape]] = [
         [.symbol("wifi.slash"), .wifi(bars: 0), .wifi(bars: 1), .wifi(bars: 2), .wifi(bars: 3)],
-        [.symbol("battery.0percent"), .symbol("battery.25percent"), .symbol("battery.50percent"),
-         .symbol("battery.75percent"), .symbol("battery.100percent"), .symbol("battery.100percent.bolt")],
+        [.battery(percent: 0, charging: false), .battery(percent: 50, charging: false), .battery(percent: 100, charging: false),
+         .battery(percent: 20, charging: true), .battery(percent: 80, charging: true)],
         [.symbol("speaker.slash.fill"), .symbol("speaker.fill"), .symbol("speaker.wave.1.fill"),
          .symbol("speaker.wave.2.fill"), .symbol("speaker.wave.3.fill")],
         [.bluetooth(on: false), .bluetooth(on: true)],
@@ -23,13 +23,16 @@ func livePillRenderTests() {
             }
             let renderer = ImageRenderer(content: MenuIcon(image: image, maxWidth: 28).frame(width: 28, height: 18))
             renderer.scale = 2
-            guard let cg = renderer.cgImage, let bitmap = Bitmap(cg), let bytes = cg.dataProvider?.data else {
+            guard let cg = renderer.cgImage, let bitmap = Bitmap(cg) else {
                 expect(false, "could not render \(shape)")
                 continue
             }
-            expect((0..<bitmap.width).contains { x in (0..<bitmap.height).contains { y in bitmap[x, y].a > 0 } },
-                   "empty image for \(shape)")
-            expect(seen.insert(bytes as Data).inserted, "indistinguishable picture for \(shape)")
+            var alpha = Data()
+            for y in 0..<bitmap.height {
+                for x in 0..<bitmap.width { alpha.append(bitmap[x, y].a) }
+            }
+            expect(alpha.contains { $0 > 0 }, "empty image for \(shape)")
+            expect(seen.insert(alpha).inserted, "indistinguishable picture for \(shape)")
         }
     }
 }
