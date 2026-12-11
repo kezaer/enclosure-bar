@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.9
+
+- Command-dragging a menu bar item opens Enclosure Bar while Settings is open too. Before, it didn't open while Settings was open. Settings updates its rows after the drop.
+
 ## 1.3.8
 
 - Drag an app out of Enclosure Bar onto the menu bar to show it there. A line in the menu bar shows where it will go, and it lands where you drop it.
