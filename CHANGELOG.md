@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.10
+
+- Dropping a menu bar item into Enclosure Bar no longer sometimes fails with "Enclosure Bar couldn’t tell which item was dragged." Enclosure Bar now reads which item is under the pointer when you press, including near an item's edge and for apps with several items.
+
 ## 1.3.9
 
 - Command-dragging a menu bar item opens Enclosure Bar while Settings is open too. Before, it didn't open while Settings was open. Settings updates its rows after the drop.
