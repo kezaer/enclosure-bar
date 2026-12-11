@@ -485,7 +485,11 @@ final class AppController: NSObject, NSApplicationDelegate {
                 }
                 return slot.flatMap { slot in contents.items.first { $0.id == slot.id } }
             }
-            guard var item = dragged() else { throw BarError("Enclosure Bar couldn’t tell which item was dragged. Try again, or use Settings.") }
+            guard var item = dragged() else {
+                let pid = pressed.first.map(AX.pid) ?? 0
+                Diagnostics.log("Drop into pill: no item for slot \(slotID ?? "nil"), pressed pid \(pid) \(pressed.first.map { AX.string($0, "AXTitle") } ?? "nil"); slots \(contents.slots.map { "\($0.id)/\(AX.pid($0.item.element))" }); items \(contents.items.map(\.id))")
+                throw BarError("Enclosure Bar couldn’t tell which item was dragged. Try again, or use Settings.")
+            }
             // Whether a macOS item can be hidden depends on its System Settings switch.
             if item.lockReason != nil, item.groupID.hasPrefix("com.apple.") {
                 contents = try await enclosure.settingsContents()
