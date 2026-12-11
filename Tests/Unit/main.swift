@@ -165,7 +165,7 @@ func iconTests() {
     expect(cleared == 1, "one cut-off snapshot cleared: \(cleared)")
     expect(healed.groups[0].glyphs[0].snapshot == padded, "a whole snapshot is kept")
     let reset = healed.groups[0].glyphs[1]
-    expect(reset.snapshot == nil && reset.needsCapture && reset.itemID == "#1", "a cut-off snapshot is cleared for recapture")
+    expect(reset.snapshot == nil && !reset.isSettled && reset.itemID == "#1", "a cut-off snapshot is cleared for recapture")
     expect(healed.groups.map(\.id) == ["a"] && healed.restoreOnQuit == state.restoreOnQuit, "hidden set and order unchanged")
 }
 
@@ -243,7 +243,7 @@ func savedStateTests() {
     let telegram = state.group("ru.keepcoder.Telegram"), wifi = state.group("com.apple.menuextra.wifi")
     expect(telegram?.hiding == .allowList && telegram?.glyphs.first?.isSettled == true && telegram?.glyphs.first?.pointWidth == 22,
            "allow-list group and settled glyph survive")
-    expect(wifi?.hiding == .systemSwitch && wifi?.glyphs.first?.isSettled == false && wifi?.glyphs.first?.needsCapture == true,
+    expect(wifi?.hiding == .systemSwitch && wifi?.glyphs.first?.isSettled == false && wifi?.glyphs.first?.snapshot == nil,
            "missing optional fields default")
     expect(state.restoreOnQuit == ["com.apple.menuextra.wifi"], "changes to restore survive")
 
@@ -432,6 +432,8 @@ onboardingLayoutTests()
 recordingIndicatorTests()
 pillAvailabilityTests()
 pillLayoutTests()
+livePillIconTests()
+await livePillLifetimeTests()
 savedStateTests()
 permissionsTests()
 diagnosticsLogTests()

@@ -6,13 +6,25 @@ struct PillEntry: Identifiable {
     let glyphIndex: Int
     let name: String
     let icon: NSImage
+    let liveItem: LivePillItem?
     var id: String { "\(groupID)#\(glyphIndex)" }
+
+    var liveSlotWidth: CGFloat? { liveItem == nil ? nil : 28 }
+
+    @MainActor
+    func visual(using liveIcons: [LivePillItem: LivePillIcon]) -> (image: NSImage, help: String) {
+        if let liveItem, let live = liveIcons[liveItem], let image = LivePillImage.image(for: live.shape) {
+            return (image, live.help)
+        }
+        return (icon, name)
+    }
 }
 
 @MainActor
 @Observable
 final class PillModel {
     var entries = [PillEntry]()
+    var liveIcons: [LivePillItem: LivePillIcon] = [:]
     var scrolls = false
     /// The entry being opened, drawn with a spinner.
     var opening: String?
@@ -40,11 +52,12 @@ final class PillPanel {
     private var layoutArea: NSRect?
     private var press: (entry: PillEntry, start: NSPoint)?
     private var drag: PillDrag?
+    private var liveIconsEnabled = false
+    private lazy var liveIcons = PillLiveIcons { [weak model] in model?.liveIcons = $0 }
     private let drop: (PillEntry, CGPoint) -> Void
     private let reorder: (PillEntry, PillEntry?) -> Void
 
     var isVisible: Bool { panel.isVisible }
-    var wantsPreviews: Bool { panel.isVisible && model.opening == nil }
 
     /// Shown on a right-click in the pill outside its app icons.
     var menu: NSMenu? {
@@ -97,8 +110,9 @@ final class PillPanel {
             guard let press else { return event }
             if drag == nil {
                 guard hypot(mouse.x - press.start.x, mouse.y - press.start.y) >= 5 else { return event }
-                drag = PillDrag(icon: press.entry.icon)
+                drag = PillDrag(icon: press.entry.visual(using: model.liveIcons).image)
                 model.dragging = press.entry.id
+                updateLiveIcons()
             }
             let target = reorderTarget(for: press.entry, at: mouse)
             model.receivingDrop = target != nil
@@ -106,7 +120,15 @@ final class PillPanel {
             drag?.move(to: mouse, toBar: !isOverPill(mouse))
             return nil
         case .leftMouseUp:
-            defer { press = nil; drag = nil; model.dragging = nil; model.receivingDrop = false }
+            defer {
+                press = nil
+                drag = nil
+                if model.dragging != nil {
+                    model.dragging = nil
+                    updateLiveIcons()
+                }
+                model.receivingDrop = false
+            }
             guard let entry = press?.entry, let drag else { return event }
             let overPill = isOverPill(mouse)
             let target = reorderTarget(for: entry, at: mouse)
@@ -128,11 +150,13 @@ final class PillPanel {
         displayedGroups = groups
         layoutArea = nil
         model.entries = groups.flatMap { group in
-            group.glyphs.indices.map { index in
+            let liveItem = LivePillItem(groupID: group.id, glyphCount: group.glyphs.count)
+            return group.glyphs.indices.map { index in
                 let glyph = group.glyphs[index]
                 let label = glyph.label.components(separatedBy: .newlines)[0]
                 let name = label.isEmpty || label == group.displayName ? group.displayName : "\(group.displayName) · \(label)"
-                return PillEntry(groupID: group.id, glyphIndex: index, name: name, icon: IconRenderer.icon(for: group, glyph: glyph))
+                return PillEntry(groupID: group.id, glyphIndex: index, name: name,
+                                 icon: IconRenderer.icon(for: group, glyph: glyph), liveItem: liveItem)
             }
         }
     }
@@ -165,13 +189,14 @@ final class PillPanel {
         guard let screen = display ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
         let wasVisible = panel.isVisible
         let panel = layout(in: screen.visibleFrame)
+        liveIconsEnabled = focus
+        defer { updateLiveIcons() }
         guard !wasVisible else { return }
         guard focus else { panel.orderFrontRegardless(); return }
         panel.makeKeyAndOrderFront(nil)
         // With Keyboard navigation on, AppKit focuses the first button and draws
         // its focus ring.
         panel.makeFirstResponder(nil)
-
     }
 
     func prepare(groups: [Group]) {
@@ -181,7 +206,12 @@ final class PillPanel {
     }
 
     func refresh(groups: [Group]) {
-        if panel.isVisible { show(groups: groups, on: panel.screen) }
+        if panel.isVisible { show(groups: groups, on: panel.screen, focus: liveIconsEnabled) }
+    }
+
+    private func updateLiveIcons() {
+        let needed = panel.isVisible && liveIconsEnabled && model.opening == nil && model.dragging == nil
+        liveIcons.request(needed ? Set(model.entries.compactMap(\.liveItem)) : [])
     }
 
     /// Where a menu bar item dragged to `point` (Quartz coordinates) would go:
@@ -226,9 +256,12 @@ final class PillPanel {
 
     func showOpening(_ entryID: String) {
         model.opening = entryID
+        updateLiveIcons()
     }
 
     func hide() {
+        liveIconsEnabled = false
+        liveIcons.request([])
         model.opening = nil
         model.receivingDrop = false
         if let drag {
@@ -301,8 +334,10 @@ struct PillView: View {
     private var content: some View {
         HStack(spacing: 2) {
             ForEach(model.entries) { entry in
-                PillButton(help: entry.name) { open(entry) } label: {
-                    MenuIcon(image: entry.icon)
+                let visual = entry.visual(using: model.liveIcons)
+                PillButton(help: visual.help) { open(entry) } label: {
+                    MenuIcon(image: visual.image, maxWidth: entry.liveSlotWidth ?? 120)
+                        .frame(width: entry.liveSlotWidth)
                         .opacity(model.opening == entry.id ? 0.25 : model.dragging == entry.id ? 0.35 : 1)
                         .overlay { if model.opening == entry.id { ProgressView().controlSize(.small) } }
                 }

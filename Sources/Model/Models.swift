@@ -13,8 +13,6 @@ struct Glyph: Codable, Equatable {
         case itemID, label, snapshot, pointWidth = "width", isSettled = "settled"
     }
 
-    var needsCapture: Bool { snapshot == nil || !isSettled }
-
     /// Without its image, so it shows the app's icon until captured again.
     var withoutImage: Glyph { Glyph(itemID: itemID, label: label, snapshot: nil, pointWidth: pointWidth) }
 

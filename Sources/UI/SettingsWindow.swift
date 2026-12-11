@@ -57,7 +57,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         DockPresence.hide(for: self)
     }
 
-    var wantsPreviews: Bool { !model.isClosing && model.pending == 0 }
 
     func appsChanged(launched: [String], quit: Bool) {
         let known = Set(model.items.values.map(\.groupID))

@@ -19,7 +19,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         openSettings: { [weak self] in self?.openSettings() },
         drop: { [weak self] entry, point in self?.showOnBar(entry, at: point) },
         reorder: { [weak self] entry, before in self?.reorderPill(entry, before: before) })
-    private var pillPreviews: Task<Void, Never>?
     private var settings: SettingsWindow?
     private var didReadRowCache = false
     private var preparedSettings: SettingsWindow?
@@ -100,7 +99,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
                                         dismiss: { [weak self] in self?.pill.hide() })
         barClicks?.onBarDrag = { [weak self] in self?.barDrag($0) }
-        startIdleIconRefresh()
 
         Task {
             let diskRows = await Task.detached(priority: .utility) { SettingsRowCache.read() }.value
@@ -213,7 +211,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         iconItem.isHidden = session != nil
         if session != nil {
             pill.hide()
-            pillPreviews?.cancel()
             settings?.finish()
             capture.setRunning(false)
             indicatorPlacement?.cancel()
@@ -383,10 +380,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         pill.show(groups: enclosure.pillGroups)
         Diagnostics.duration("Pill shown", since: start)
         if enclosure.groups.contains(where: { $0.hiding == .systemSwitch }) { MenuSettings.prepare() }
-        schedulePillPreviews()
-        if preferences.iconRefresh == .popout {
-            enclosure.refreshIcons(olderThan: 120) { [weak self] in self?.pill.wantsPreviews == true }
-        }
         watchBarWhileVisible()
     }
 
@@ -415,22 +408,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func schedulePillPreviews() {
-        pillPreviews?.cancel()
-        pillPreviews = Task { [weak self] in
-            // Give the item the user is about to choose priority over revealing
-            // unrelated items solely to photograph them.
-            try? await Task.sleep(for: .milliseconds(500))
-            guard let self, !Task.isCancelled, pill.wantsPreviews else { return }
-            enclosure.fetchMissingPreviews { [weak self] in self?.pill.wantsPreviews == true }
-        }
-    }
-
     /// The pill stays up with a spinner on the item until it opens or fails,
     /// since showing a hidden item can take a moment.
     private func open(_ entry: PillEntry, secondary: Bool = false) {
         let start = ProcessInfo.processInfo.systemUptime
-        pillPreviews?.cancel()
         pill.showOpening(entry.id)
         enclosure.perform { [enclosure, pill] in
             defer {
@@ -447,46 +428,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         let window = SettingsWindow()
         window.prepare(cached: cachedSettings)
         preparedSettings = window
-    }
-
-    private var idleRefreshTimer: Timer?
-
-    /// With the idle setting, refreshes hidden icons every few minutes once
-    /// the person has left the Mac alone for a while, stopping when they return.
-    private func startIdleIconRefresh() {
-        idleRefreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.quitState == .running, !self.preferences.isPaused,
-                      !self.pill.isVisible, self.settings == nil, !self.enclosure.gate.isBusy else { return }
-                switch self.preferences.iconRefresh {
-                case .idle:
-                    guard AppController.secondsSinceInput() >= 30 else { return }
-                    self.enclosure.refreshIcons(olderThan: 300) { AppController.secondsSinceInput() >= 1 }
-                case .periodic:
-                    // Runs while the user works; it only holds off while the
-                    // pointer is near the menu bar or a button is held, where
-                    // the shuffling items could catch a click.
-                    guard AppController.barIsUndisturbed() else { return }
-                    self.enclosure.refreshIcons(olderThan: 110) { AppController.barIsUndisturbed() }
-                case .popout, .off:
-                    return
-                }
-            }
-        }
-    }
-
-    /// No mouse button is held and the pointer is clear of every menu bar.
-    private static func barIsUndisturbed() -> Bool {
-        guard NSEvent.pressedMouseButtons == 0 else { return false }
-        let point = NSEvent.mouseLocation
-        return !NSScreen.screens.contains { screen in
-            screen.frame.contains(point) && point.y > screen.frame.maxY - 80
-        }
-    }
-
-    private static func secondsSinceInput() -> TimeInterval {
-        [CGEventType.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .keyDown, .scrollWheel]
-            .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? 0
     }
 
     private var pillShownForBarDrag = false
@@ -671,8 +612,6 @@ final class AppController: NSObject, NSApplicationDelegate {
                     return contents
                 }, previews: { contents, update in
                     await self.enclosure.loadPreviews(for: contents, update: update)
-                    guard !Task.isCancelled else { return }
-                    self.enclosure.fetchMissingPreviews { [weak window] in window?.wantsPreviews == true }
                 })
             } catch {
                 if !opening.isCancelled { present(error) }
@@ -687,12 +626,8 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func runningAppsChanged(launched: [String], quit: Bool) {
         if enclosure.agentSessionActive { agents.appsChanged(); return }
-        for id in launched { enclosure.appLaunched(id) }
         settings?.appsChanged(launched: launched, quit: quit)
         pill.refresh(groups: enclosure.pillGroups)
-        if !launched.isEmpty, pill.isVisible {
-            schedulePillPreviews()
-        }
         refreshRuntimeRule()
     }
 
@@ -737,6 +672,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if quitState == .restoring { return .terminateLater }
+        pill.hide()
         if enclosure.gate.isBusy || settings != nil {
             quitState = .waitingForWork
             settings?.finish()
@@ -744,7 +680,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         guard enclosure.hasChangesToRestore || enclosure.agentSessionActive, enclosure.gate.claimIfIdle() else { return .terminateNow }
         quitState = .restoring
-        pill.hide()
         Task {
             do {
                 if enclosure.agentSessionActive {
