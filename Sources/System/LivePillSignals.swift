@@ -3,36 +3,39 @@ import CoreAudio
 import CoreWLAN
 import Foundation
 import IOKit.ps
+import SystemConfiguration
 
 enum LivePillSignals {
-    static func read(_ items: Set<LivePillItem>) async -> [LivePillItem: LivePillIcon] {
-        if items == [.kumo] {
-            if let icon = await KumoStatus.read() { return [.kumo: icon] }
-            return [:]
+    /// Native reads and command execution stay off the main actor.
+    @concurrent static func read(_ item: LivePillItem) async -> LivePillIcon? {
+        guard !Task.isCancelled else { return nil }
+        switch item {
+        case .wifi: return wifi()
+        case .battery: return battery()
+        case .sound: return sound()
+        case .kumo: return await KumoStatus.read()
+        case .bluetooth:
+            // The power preference is absent on macOS 27. Read the controller
+            // state without starting a Bluetooth manager or connecting to devices.
+            let arguments = ["SPBluetoothDataType", "-json", "-detailLevel", "mini"]
+            guard let data = await StatusCommand.output("/usr/sbin/system_profiler", arguments) else { return nil }
+            return .bluetooth(data)
         }
-        let read = Task.detached(priority: .userInitiated) {
-            var icons: [LivePillItem: LivePillIcon] = [:]
-            for item in items {
-                guard !Task.isCancelled else { break }
-                switch item {
-                case .wifi: icons[item] = wifi()
-                case .battery: icons[item] = battery()
-                case .sound: icons[item] = sound()
-                case .bluetooth: icons[item] = bluetooth()
-                case .kumo: break
-                }
-            }
-            return icons
-        }
-        return await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
     }
 
     private static func wifi() -> LivePillIcon? {
         guard let interface = CWWiFiClient.shared().interface() else { return nil }
         let powered = interface.powerOn()
         let station = powered && interface.interfaceMode() == .station
-        return .wifi(powered: powered, station: station, transmitRate: powered && !station ? interface.transmitRate() : 0,
-                     rssi: powered ? interface.rssiValue() : 0)
+        let rate = powered && !station ? interface.transmitRate() : 0
+        var linkActive: Bool?
+        if powered, !station, rate == 0, let name = interface.interfaceName {
+            let key = SCDynamicStoreKeyCreateNetworkInterfaceEntity(nil, kSCDynamicStoreDomainState, name as CFString, kSCEntNetLink)
+            let link = SCDynamicStoreCopyValue(nil, key) as? [String: Any]
+            linkActive = link?[kSCPropNetLinkActive as String] as? Bool
+        }
+        return .wifi(powered: powered, station: station, transmitRate: rate, rssi: powered ? interface.rssiValue() : 0,
+                     linkActive: linkActive)
     }
 
     private static func battery() -> LivePillIcon? {
@@ -80,16 +83,5 @@ enum LivePillSignals {
             var size = UInt32(bytes.count)
             return AudioObjectGetPropertyData(device, &address, 0, nil, &size, bytes.baseAddress!)
         }
-    }
-
-    private static func bluetooth() -> LivePillIcon? {
-        // Read the adapter's power preference only. Accessing Bluetooth devices
-        // or starting a Bluetooth manager can trigger a privacy prompt.
-        let key = "ControllerPowerState" as CFString
-        let domain = "com.apple.Bluetooth" as CFString
-        let value = CFPreferencesCopyValue(key, domain, kCFPreferencesAnyUser, kCFPreferencesCurrentHost)
-            ?? CFPreferencesCopyValue(key, domain, kCFPreferencesAnyUser, kCFPreferencesAnyHost)
-        guard let power = value as? NSNumber else { return nil }
-        return .bluetooth(power: power.doubleValue)
     }
 }

@@ -259,7 +259,7 @@ private struct OptionsSection: View {
                 Toggle("Pause Enclosure Bar", isOn: $preferences.isPaused)
             }
             if !model.screenCaptureGranted {
-                OptionRow(title: "Show real icons", detail: "Allow Screen Recording so Enclosure Bar can show the actual menu bar icons") {
+                OptionRow(title: "Show real icons", detail: "Allow Screen Recording to save pictures of visible menu bar icons") {
                     Button("Allow…") { model.requestScreenCapture() }
                 }
             }

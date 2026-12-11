@@ -24,6 +24,8 @@ func livePillIconTests() {
            "empty Wi-Fi metrics cannot distinguish redaction from a missing link")
     expect(LivePillIcon.wifi(powered: true, station: true, transmitRate: 0, rssi: 0) == nil,
            "zero RSSI does not turn into strong signal")
+    let idle = LivePillIcon.wifi(powered: true, station: false, transmitRate: 0, rssi: 0, linkActive: false)
+    expect(idle?.shape == .wifi(bars: 0) && idle?.help == "Wi-Fi · Not connected", "an inactive link confirms Wi-Fi is idle")
     for (rssi, bars) in [(-60, 3), (-61, 2), (-75, 2), (-76, 1)] {
         expect(LivePillIcon.wifi(powered: true, station: true, transmitRate: 0, rssi: rssi)?.shape == .wifi(bars: bars),
                "RSSI \(rssi) maps to \(bars) bars")
@@ -51,9 +53,13 @@ func livePillIconTests() {
            "a fixed-volume output does not report zero")
     expect(LivePillIcon.sound(volume: .nan, muted: false) == nil, "invalid volume is unknown")
 
-    expect(LivePillIcon.bluetooth(power: 0)?.shape == .bluetooth(on: false), "Bluetooth adapter off")
-    expect(LivePillIcon.bluetooth(power: 1)?.shape == .bluetooth(on: true), "Bluetooth adapter on")
-    expect(LivePillIcon.bluetooth(power: 2) == nil, "unknown Bluetooth adapter value")
+    func bluetoothReport(_ state: String) -> Data {
+        Data(#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"\#(state)"},"device_connected":[]}]}"#.utf8)
+    }
+    expect(LivePillIcon.bluetooth(bluetoothReport("attrib_off"))?.shape == .bluetooth(on: false), "Bluetooth adapter off")
+    expect(LivePillIcon.bluetooth(bluetoothReport("attrib_on"))?.shape == .bluetooth(on: true), "Bluetooth adapter on")
+    expect(LivePillIcon.bluetooth(bluetoothReport("unknown")) == nil, "unknown Bluetooth adapter value")
+    expect(LivePillIcon.bluetooth(Data("{}".utf8)) == nil, "unavailable system report")
     expect(LivePillImage.image(for: .bluetooth(on: true))?.isTemplate == true, "Bluetooth uses a template glyph")
 
     let ready = Data(#"{"ok":true,"data":{"state":"running","readiness":"controllerReady"}}"#.utf8)
@@ -87,71 +93,87 @@ func livePillIconTests() {
     expect(entry.id == "io.kumo.KumoApp#0" && entry.liveSlotWidth == 28, "live and fallback share an entry and slot")
 }
 
-/// Lets cancellation race with a read that returns its result anyway.
+/// A read can outlive the pill. Hold each reply until the test changes the requested items.
 private actor LivePillReads {
-    private var pending = [CheckedContinuation<PillLiveIcons.Icons, Never>]()
-    private var started = [Set<LivePillItem>]()
-    private var waiting: CheckedContinuation<Set<LivePillItem>, Never>?
-    private(set) var peak = 0
+    private var pending: [LivePillItem: CheckedContinuation<LivePillIcon?, Never>] = [:]
+    private let starts: AsyncStream<LivePillItem>.Continuation
+    private(set) var overlapped = false
 
-    func read(_ items: Set<LivePillItem>) async -> PillLiveIcons.Icons {
-        await withCheckedContinuation { result in
-            pending.append(result)
-            peak = max(peak, pending.count)
-            if let waiting {
-                self.waiting = nil
-                waiting.resume(returning: items)
-            } else {
-                started.append(items)
+    init(_ starts: AsyncStream<LivePillItem>.Continuation) { self.starts = starts }
+
+    func read(_ item: LivePillItem) async -> LivePillIcon? {
+        await withCheckedContinuation { reply in
+            if let previous = pending.updateValue(reply, forKey: item) {
+                overlapped = true
+                previous.resume(returning: nil)
             }
+            starts.yield(item)
         }
     }
 
-    func next() async -> Set<LivePillItem> {
-        if !started.isEmpty { return started.removeFirst() }
-        return await withCheckedContinuation { waiting = $0 }
-    }
-
-    func finish(_ icons: PillLiveIcons.Icons) {
-        pending.removeFirst().resume(returning: icons)
+    func finish(_ item: LivePillItem, with icon: LivePillIcon?) {
+        pending.removeValue(forKey: item)?.resume(returning: icon)
     }
 }
 
 @MainActor
 func livePillLifetimeTests() async {
-    let reads = LivePillReads()
+    let (started, starts) = AsyncStream<LivePillItem>.makeStream()
+    var iterator = started.makeAsyncIterator()
+    let reads = LivePillReads(starts)
     var updates: [PillLiveIcons.Icons] = []
     let poller = PillLiveIcons(read: { await reads.read($0) }, onChange: { updates.append($0) })
     let current = LivePillIcon(shape: .wifi(bars: 2), help: "Wi-Fi · Connected, fair signal")
     let stale = LivePillIcon(shape: .symbol("wifi.slash"), help: "Wi-Fi · Off")
+    let timeout = Task {
+        try? await Task.sleep(for: .seconds(8))
+        starts.finish()
+    }
+    defer { timeout.cancel() }
 
     poller.request([])
     poller.request([.wifi])
-    let first = await reads.next()
-    expect(first == [.wifi], "the first visible sample only requests the present entry")
+    let first = await iterator.next()
+    expect(first == .wifi, "only the requested item is read")
 
-    poller.request([])
+    poller.pause()
     poller.request([.wifi, .kumo])
-    await reads.finish([.wifi: stale])
-    let reopened = await reads.next()
-    expect(reopened == [.wifi] && updates.isEmpty, "the old session cannot publish to a reopened pill")
+    let parallel = await iterator.next()
+    expect(parallel == .kumo, "one pending read cannot block another adapter")
+    await reads.finish(.wifi, with: stale)
+    let reopened = await iterator.next()
+    expect(reopened == .wifi && updates.isEmpty, "the old session cannot publish to a reopened pill")
 
-    await reads.finish([.wifi: current])
-    let kumo = await reads.next()
-    expect(kumo == [.kumo] && updates == [[.wifi: current]], "system icons publish before querying Kumo")
-
+    await reads.finish(.wifi, with: current)
+    let periodic = await iterator.next()
+    expect(periodic == .wifi && updates == [[.wifi: current]], "Wi-Fi updates while Kumo is pending")
     poller.request([.wifi])
-    await reads.finish([.kumo: LivePillIcon(shape: .symbol("cloud"), help: "Kumo · Core stopped")])
-    let changed = await reads.next()
-    expect(changed == [.wifi] && updates == [[.wifi: current]], "removing Kumo discards its pending result")
-
-    await reads.finish([.wifi: current])
-    let periodic = await reads.next()
-    expect(periodic == [.wifi] && updates.count == 1, "unchanged state does not republish")
-
+    await reads.finish(.kumo, with: stale)
+    await reads.finish(.wifi, with: current)
+    let repeated = await iterator.next()
+    expect(repeated == .wifi && updates.count == 1, "unchanged or removed items do not republish")
+    poller.pause()
+    expect(updates.last == [.wifi: current], "a drag or spinner keeps its picture")
+    await reads.finish(.wifi, with: stale)
+    poller.request([.wifi])
+    _ = await iterator.next()
+    await reads.finish(.wifi, with: nil)
+    _ = await iterator.next()
+    expect(updates == [[.wifi: current], [:]], "unavailable state restores the saved picture")
     poller.request([])
-    await reads.finish([.wifi: stale])
-    let peak = await reads.peak
-    expect(updates == [[.wifi: current], [:]], "hiding clears the transient icons")
-    expect(peak == 1, "samples never overlap")
+    await reads.finish(.wifi, with: nil)
+    let overlapped = await reads.overlapped
+    expect(!overlapped, "samples for the same item never overlap")
+}
+
+func statusCommandTests() async {
+    let sample = await StatusCommand.output("/bin/echo", ["ready"])
+    expect(sample == Data("ready\n".utf8), "read a small command response")
+    let failure = await StatusCommand.output("/usr/bin/false", [])
+    expect(failure == nil, "unsuccessful commands are ignored")
+    let excessive = await StatusCommand.output("/usr/bin/yes", ["oversized output"])
+    expect(excessive == nil, "large replies cannot hang the reader")
+    let deadline = ContinuousClock.now + .seconds(2)
+    let timeout = await StatusCommand.output("/bin/sleep", ["5"], timeout: .milliseconds(40))
+    expect(timeout == nil && ContinuousClock.now < deadline, "command timeout returns before the child would exit")
 }

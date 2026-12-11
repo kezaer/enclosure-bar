@@ -15,6 +15,9 @@ swiftc -swift-version 5 -import-objc-header Sources/System/Visibility.h \
     -F Vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker "$PWD/Vendor/Sparkle" \
     $(find Sources -name '*.swift' ! -path 'Sources/App/main.swift' | sort) Tests/Unit/*.swift \
     "$out/visibility.o" "$out/toml.o" -lc++ -o "$out/unit-tests"
+if [ -n "${EB_LIVE_ICON_PROBE:-}" ]; then
+    "$out/unit-tests" --probe-live-icons "$EB_LIVE_ICON_PROBE"
+fi
 mkdir "$out/home"
 env HOME="$out/home" CFFIXED_USER_HOME="$out/home" "$out/unit-tests"
 prefs_after=$(ls ~/Library/Preferences | grep -i -E "$ours" | sort)

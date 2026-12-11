@@ -150,7 +150,7 @@ private struct OnboardingView: View {
                 PermissionRow(
                     symbol: "rectangle.dashed.badge.record",
                     title: "Screen Recording",
-                    detail: "Optional. Shows the real menu bar icons instead of app icons. macOS may ask to reopen Enclosure Bar afterwards.",
+                    detail: "Optional. Saves pictures of visible menu bar icons. Live status updates work without it.",
                     granted: model.screenCapture,
                     action: model.requestScreenCapture)
             }

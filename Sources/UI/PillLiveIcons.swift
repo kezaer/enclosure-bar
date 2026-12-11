@@ -3,66 +3,63 @@ import AppKit
 @MainActor
 final class PillLiveIcons {
     typealias Icons = [LivePillItem: LivePillIcon]
-    typealias Read = @Sendable (Set<LivePillItem>) async -> Icons
+    typealias Read = @Sendable (LivePillItem) async -> LivePillIcon?
 
     private let read: Read
     private let onChange: (Icons) -> Void
     private var requested: Set<LivePillItem> = []
     private var icons: Icons = [:]
-    private var task: Task<Void, Never>?
+    private var workers: [LivePillItem: Task<Void, Never>] = [:]
 
     init(read: @escaping Read = { await LivePillSignals.read($0) }, onChange: @escaping (Icons) -> Void) {
         self.read = read
         self.onChange = onChange
     }
 
-    deinit { task?.cancel() }
+    deinit { for worker in workers.values { worker.cancel() } }
 
-    func request(_ items: Set<LivePillItem>) {
-        guard items != requested else { return }
-        requested = items
-        task?.cancel()
-        update(icons.filter { items.contains($0.key) })
-        start()
+    /// Pause without switching back to old pictures under a drag or spinner.
+    /// The last reading provides the first frame when the pill reopens.
+    func pause() {
+        requested = []
+        for worker in workers.values { worker.cancel() }
     }
 
-    private func start() {
-        // The cancelled worker owns its slot until its current read returns.
-        guard task == nil, !requested.isEmpty else { return }
-        let items = requested
-        let system = items.subtracting([.kumo])
-        let clock = ContinuousClock()
-        task = Task { [weak self, read] in
-            var nextKumo = clock.now
+    func request(_ items: Set<LivePillItem>) {
+        for item in requested.subtracting(items) { workers[item]?.cancel() }
+        requested = items
+        let kept = icons.filter { items.contains($0.key) }
+        if icons != kept {
+            icons = kept
+            onChange(icons)
+        }
+        for item in items { start(item) }
+    }
+
+    private func start(_ item: LivePillItem) {
+        // Keep an in-flight read in its slot until it returns, even on a quick
+        // close/reopen. A slow command can't delay volume or signal changes.
+        guard requested.contains(item), workers[item] == nil else { return }
+        let interval: Duration = switch item {
+        case .wifi, .sound: .seconds(1)
+        case .battery, .kumo, .bluetooth: .seconds(3)
+        }
+        workers[item] = Task { [weak self, read] in
             while !Task.isCancelled {
-                if !system.isEmpty {
-                    let values = await read(system)
-                    guard !Task.isCancelled else { break }
-                    self?.replace(system, with: values)
-                }
-                if items.contains(.kumo), clock.now >= nextKumo {
-                    let values = await read([.kumo])
-                    guard !Task.isCancelled else { break }
-                    self?.replace([.kumo], with: values)
-                    nextKumo = clock.now + .seconds(3)
-                }
-                try? await Task.sleep(for: system.isEmpty ? .seconds(3) : .seconds(1))
+                let value = await read(item)
+                guard !Task.isCancelled else { break }
+                self?.set(value, for: item)
+                try? await Task.sleep(for: interval)
             }
-            self?.task = nil
-            self?.start()
+            self?.workers[item] = nil
+            self?.start(item)
         }
     }
 
-    private func replace(_ items: Set<LivePillItem>, with values: Icons) {
-        var updated = icons
-        for item in items { updated[item] = values[item] }
-        update(updated)
-    }
-
-    private func update(_ values: Icons) {
-        guard values != icons else { return }
-        icons = values
-        onChange(values)
+    private func set(_ value: LivePillIcon?, for item: LivePillItem) {
+        guard icons[item] != value else { return }
+        icons[item] = value
+        onChange(icons)
     }
 }
 
@@ -77,7 +74,9 @@ enum LivePillImage {
         case .symbol(let name):
             image = symbol(NSImage(systemSymbolName: name, accessibilityDescription: nil))
         case .wifi(let bars):
-            image = symbol(NSImage(systemSymbolName: "wifi", variableValue: Double(bars) / 3, accessibilityDescription: nil))
+            // Use the middle of each range to avoid rounding at the layer boundaries.
+            let strength: Double = switch bars { case 0: 0; case 1: 0.25; case 2: 0.6; default: 1 }
+            image = symbol(NSImage(systemSymbolName: "wifi", variableValue: strength, accessibilityDescription: nil))
         case .bluetooth(let on):
             image = bluetooth(on: on)
         }

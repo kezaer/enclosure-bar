@@ -17,6 +17,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for how hiding works.
 ## Tests
 
 - `Tests/run-unit-tests.sh` — fast logic tests for Settings row moves, drag insertion, and icon cleanup. Off-screen checks measure width and bottom clearance for Settings and Onboarding with long text and for the pill in its natural and scrolling layouts. No permissions are needed, and the menu bar stays untouched. `release.sh` runs these first.
+- To check the live icons on the build Mac, set `EB_LIVE_ICON_PROBE` to an existing output directory when running the unit tests. The optional probe reads all five adapters once with the current user’s environment, prints the state or fallback for each, and draws the available icons to `live-icons.png` off-screen. It leaves the menu bar alone. The regular tests use simulated states and require no running apps.
 - `Tests/run-ax-tests.sh` — end-to-end tests of the installed app, driven only through Accessibility. Settings is moved to another desktop so the run stays out of your way. It covers reordering, hiding and showing, icon options, and that quitting restores hidden items, and it puts everything back afterwards. Pass the managed space id of another desktop (see `defaults read com.apple.spaces`):
 
   ```sh

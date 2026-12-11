@@ -23,11 +23,25 @@ The allow-list approach and its limits were measured and documented by [Hidden B
 
 A status item's menu is drawn by its own app and anchored to its button, so a hidden item is briefly shown, pressed through Accessibility (AXPress), and hidden again once its menu closes (`Enclosure.open`). For apps that still expose their AppKit status menu, it is pressed directly instead. Details:
 
-- An app that isn't running is launched first; the pill lists every hidden app.
+- The pill lists macOS items and hidden apps that are running. Quitting an app leaves its saved choice in place for the next launch.
 - Some of macOS's items (Sound, Focus, Display, Now Playing, Timer…) have an "Always Show / Show When Active" menu beside their switch. Set to Show When Active, the item stays out of the bar when its switch turns on, so it is set to Always Show for the reveal and back before it hides. `SavedState.showWhenActive` records it first, so a crash is undone at the next hide or quit. Enclosure Bar reads the current choice by position and checkmark, then selects the replacement in the same menu (`MenuSettings.setShowMode`).
-- The pill keeps a spinner on the item until its menu opens. macOS's own items appear within a fraction of a second once shown, so their wait gives up after 3 s (10 s for apps, 15 s for one just launched).
+- The pill keeps a spinner on the item until its menu opens. Enclosure Bar waits up to 3 seconds for a macOS item to appear and up to 10 seconds for an app.
 - An item that lands behind macOS's « overflow is shown by expanding the overflow, which is collapsed again when the item hides.
 - Opening an item leaves the pointer in place. If AXPress opens nothing, including for Kilobat's buttons, the item stays visible for 10 s so the user can click it. Hovering over the item extends the wait.
+
+## Pictures in the pill
+
+`PillPanel` asks for updates only for the supported items in the open pill. Each adapter matches a specific group ID with exactly one glyph. `LivePillSignals` reads local state, `LivePillIcon` interprets it, and `LivePillImage` draws template images. The image and its accessible label change together inside a fixed slot. The original group ID and glyph index still identify the target of a click or drag.
+
+| Item | What the picture means |
+| --- | --- |
+| Wi-Fi | Radio power, association and signal strength from CoreWLAN. No network name, location permission or internet probe is needed. |
+| Battery | Internal battery level and charging state from IOKit. Hover for the percentage. |
+| Sound | Volume and mute on the current default output from Core Audio. |
+| Bluetooth | Controller power from the local System Information report. |
+| Kumo | A filled cloud means the core reports `running` and `controllerReady`. An outline means `stopped`. This measures core readiness only. Enclosure Bar runs `status --json` using the executable of a running copy at `/Applications/Kumo.app`. |
+
+Live images stay in memory. When an adapter has no reliable reading, or an item has no adapter, the pill uses the same `IconRenderer` path as Settings. It tries the saved menu bar picture first, then a system symbol or app icon. Screen Recording is optional. With permission, `Inventory.snapshot` can save a picture before an item is hidden and after a menu closes if the button was actually shown and can be verified. Settings can also preview visible items. Opening the pill or Settings never reveals a hidden item to fill a missing picture. The former `IconRefresh` defaults key is ignored.
 
 ## Reading the menu bar
 

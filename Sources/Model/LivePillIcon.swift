@@ -1,6 +1,6 @@
 import Foundation
 
-enum LivePillItem: String, Hashable, Sendable {
+enum LivePillItem: String, CaseIterable, Sendable {
     case wifi = "com.apple.menuextra.wifi"
     case battery = "com.apple.menuextra.battery"
     case sound = "com.apple.menuextra.sound"
@@ -23,10 +23,14 @@ struct LivePillIcon: Equatable, Sendable {
     let shape: Shape
     let help: String
 
-    static func wifi(powered: Bool, station: Bool, transmitRate: Double, rssi: Int) -> Self? {
+    static func wifi(powered: Bool, station: Bool, transmitRate: Double, rssi: Int, linkActive: Bool? = nil) -> Self? {
         if !powered { return Self(shape: .symbol("wifi.slash"), help: "Wi-Fi · Off") }
         // CoreWLAN uses zero and an empty mode for both errors and missing links.
-        guard station || (transmitRate.isFinite && transmitRate > 0), (-127 ... -1).contains(rssi) else { return nil }
+        if !station, transmitRate == 0, linkActive == false, rssi == 0 {
+            return Self(shape: .wifi(bars: 0), help: "Wi-Fi · Not connected")
+        }
+        guard station || linkActive == true || (transmitRate.isFinite && transmitRate > 0),
+              (-127 ... -1).contains(rssi) else { return nil }
         if rssi >= -60 { return Self(shape: .wifi(bars: 3), help: "Wi-Fi · Connected, strong signal") }
         if rssi >= -75 { return Self(shape: .wifi(bars: 2), help: "Wi-Fi · Connected, fair signal") }
         return Self(shape: .wifi(bars: 1), help: "Wi-Fi · Connected, weak signal")
@@ -59,10 +63,19 @@ struct LivePillIcon: Equatable, Sendable {
         return Self(shape: .symbol(symbol), help: "Sound · Volume \(percent)%")
     }
 
-    static func bluetooth(power: Double) -> Self? {
-        switch power {
-        case 0: return Self(shape: .bluetooth(on: false), help: "Bluetooth · Off")
-        case 1: return Self(shape: .bluetooth(on: true), help: "Bluetooth · On")
+    static func bluetooth(_ json: Data) -> Self? {
+        // Ignore all device information. Only the adapter's power is relevant.
+        struct Report: Decodable {
+            struct Adapter: Decodable {
+                struct Properties: Decodable { let controller_state: String }
+                let controller_properties: Properties
+            }
+            let SPBluetoothDataType: [Adapter]
+        }
+        let report = try? JSONDecoder().decode(Report.self, from: json)
+        switch report?.SPBluetoothDataType.only?.controller_properties.controller_state {
+        case "attrib_off": return Self(shape: .bluetooth(on: false), help: "Bluetooth · Off")
+        case "attrib_on": return Self(shape: .bluetooth(on: true), help: "Bluetooth · On")
         default: return nil
         }
     }

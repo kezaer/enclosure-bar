@@ -422,6 +422,11 @@ func settleTests() {
     expect(poll.delay(elapsed: 0.31) == .milliseconds(80), "slow items use bounded polling")
 }
 
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--probe-live-icons" {
+    try await probeLivePillIcons(at: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
+    exit(0)
+}
+
 agentInstallerTests()
 await agentTests()
 settleTests()
@@ -433,7 +438,9 @@ recordingIndicatorTests()
 pillAvailabilityTests()
 pillLayoutTests()
 livePillIconTests()
+livePillRenderTests()
 await livePillLifetimeTests()
+await statusCommandTests()
 savedStateTests()
 permissionsTests()
 diagnosticsLogTests()

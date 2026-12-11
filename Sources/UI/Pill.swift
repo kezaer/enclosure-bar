@@ -210,8 +210,11 @@ final class PillPanel {
     }
 
     private func updateLiveIcons() {
-        let needed = panel.isVisible && liveIconsEnabled && model.opening == nil && model.dragging == nil
-        liveIcons.request(needed ? Set(model.entries.compactMap(\.liveItem)) : [])
+        guard panel.isVisible, liveIconsEnabled, model.opening == nil, model.dragging == nil else {
+            liveIcons.pause()
+            return
+        }
+        liveIcons.request(Set(model.entries.compactMap(\.liveItem)))
     }
 
     /// Where a menu bar item dragged to `point` (Quartz coordinates) would go:
@@ -261,7 +264,7 @@ final class PillPanel {
 
     func hide() {
         liveIconsEnabled = false
-        liveIcons.request([])
+        liveIcons.pause()
         model.opening = nil
         model.receivingDrop = false
         if let drag {

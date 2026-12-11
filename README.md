@@ -26,6 +26,8 @@ Or download the disk image from the [latest release](https://github.com/kezaer/e
 - Command-drag a menu bar item into Enclosure Bar to hide it.
 - Drag an app within Enclosure Bar to reorder it.
 - Right-click Enclosure Bar or its menu bar icon for Settings, Pause and Quit.
+- While Enclosure Bar is open, Wi-Fi, Battery, Sound, Bluetooth and Kumo update from local status information. Hover for details. These updates work without Screen Recording.
+- Other items keep their last picture, or show an app icon if there’s no picture yet. With Screen Recording allowed, Enclosure Bar can save a new picture when you hide an item or finish using its menu. It never brings an item back just to photograph it.
 - Quitting shows every hidden item again.
 - While apps are hidden, macOS also hides menu bar apps that run from outside /Applications, and clicking the clock doesn't open Notification Center. Both come from the macOS mechanism Enclosure Bar uses to hide apps.
 - Something wrong? **Copy Diagnostics** in Settings and paste it into an [issue](https://github.com/kezaer/enclosure-bar/issues). Read it first: it lists your Mac, displays and menu bar apps.
