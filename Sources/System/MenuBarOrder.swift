@@ -74,7 +74,7 @@ enum MenuBarOrder {
     /// MenuBarAgent's overlay-level windows on screen. A Command-drag shows the
     /// dragged item in one of its own, which closes when the drag ends. Other
     /// MenuBarAgent windows come and go as the bar changes.
-    private static func agentWindows(_ pid: pid_t) -> Set<Int> {
+    static func agentWindows(_ pid: pid_t) -> Set<Int> {
         let level = Int(CGWindowLevelForKey(.overlayWindow))
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         return Set(list.compactMap { info in

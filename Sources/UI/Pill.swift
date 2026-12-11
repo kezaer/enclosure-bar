@@ -18,6 +18,10 @@ final class PillModel {
     var opening: String?
     /// The entry being dragged toward the menu bar, drawn dimmed.
     var dragging: String?
+    /// A menu bar item is being dragged over the pill.
+    var receivingDrop = false
+    /// The entry a dropped item goes before; nil for the end.
+    var dropBefore: String?
     /// Each entry's frame in the hosting view, top-left origin, for right-clicks.
     @ObservationIgnored var frames = [String: CGRect]()
 
@@ -165,12 +169,32 @@ final class PillPanel {
         if panel.isVisible { show(groups: groups, on: panel.screen) }
     }
 
+    /// Where a menu bar item dragged to `point` (Quartz coordinates) would go:
+    /// nil if it isn't over the pill, else the entry it goes before, if any.
+    func dropPosition(at point: CGPoint) -> PillEntry?? {
+        guard panel.isVisible, let primary = NSScreen.screens.first else { return nil }
+        let screenPoint = NSPoint(x: point.x, y: primary.frame.maxY - point.y)
+        // A little leeway, as the pill is small.
+        guard panel.frame.insetBy(dx: UILayout.Pill.shadowRoom - 8, dy: UILayout.Pill.shadowRoom - 8).contains(screenPoint) else { return nil }
+        var local = host.convert(panel.convertPoint(fromScreen: screenPoint), from: nil)
+        if !host.isFlipped { local.y = host.bounds.height - local.y }
+        return .some(model.entries.first { (model.frames[$0.id]?.midX ?? 0) > local.x })
+    }
+
+    /// Highlights the pill while a menu bar item is dragged over it.
+    func showDrop(at point: CGPoint?) {
+        let position = point.flatMap(dropPosition(at:))
+        model.receivingDrop = position != nil
+        model.dropBefore = position??.id
+    }
+
     func showOpening(_ entryID: String) {
         model.opening = entryID
     }
 
     func hide() {
         model.opening = nil
+        model.receivingDrop = false
         if let drag {
             _ = drag.finish(at: .zero)
             self.drag = nil
@@ -230,6 +254,9 @@ struct PillView: View {
             }
         }
         .glassEffect(.regular, in: .capsule)
+        .overlay {
+            if model.receivingDrop { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) }
+        }
         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .padding(UILayout.Pill.shadowRoom)
     }
@@ -243,6 +270,12 @@ struct PillView: View {
                         .overlay { if model.opening == entry.id { ProgressView().controlSize(.small) } }
                 }
                 .disabled(model.opening != nil)
+                .overlay(alignment: .leading) {
+                    if model.receivingDrop && model.dropBefore == entry.id { DropMarker().offset(x: -2) }
+                }
+                .overlay(alignment: .trailing) {
+                    if model.receivingDrop && model.dropBefore == nil && entry.id == model.entries.last?.id { DropMarker().offset(x: 2) }
+                }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.frames[entry.id] = $0 }
             }
             Divider()
@@ -257,6 +290,12 @@ struct PillView: View {
         .padding(.horizontal, 5)
         .padding(.vertical, 4)
         .fixedSize()
+    }
+}
+
+private struct DropMarker: View {
+    var body: some View {
+        Capsule().fill(Color.accentColor).frame(width: 3, height: 20)
     }
 }
 

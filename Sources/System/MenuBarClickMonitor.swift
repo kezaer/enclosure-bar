@@ -7,10 +7,19 @@ final class MenuBarClickMonitor {
     private let open: () -> Void
     private let dismiss: () -> Void
 
+    /// A Command-drag of another app's menu bar item, in Quartz coordinates.
+    enum BarDrag {
+        case began
+        case moved(CGPoint)
+        case ended(from: CGPoint, at: CGPoint)
+    }
+    var onBarDrag: (BarDrag) -> Void = { _ in }
+    private var barDrag: (start: CGPoint, agent: pid_t?, windows: Set<Int>, began: Bool)?
+
     init(open: @escaping () -> Void, dismiss: @escaping () -> Void) {
         self.open = open
         self.dismiss = dismiss
-        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown]
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .leftMouseDragged]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event, local: false) }
         }) { monitors.append(global) }
@@ -23,6 +32,8 @@ final class MenuBarClickMonitor {
     private func handle(_ event: NSEvent, local: Bool) {
         // CGEvent and AX share the top-left Quartz coordinate system.
         guard let point = event.cgEvent?.location else { return }
+        if !local, trackBarDrag(event, at: point) { return }
+        if event.type == .leftMouseDragged { return }
         if event.type == .leftMouseUp {
             defer { downPoint = nil }
             guard let start = downPoint, hypot(start.x - point.x, start.y - point.y) <= 4, isBlankBar(at: point) else { return }
@@ -36,6 +47,40 @@ final class MenuBarClickMonitor {
             downPoint = point
         } else if !local && !(event.type == .leftMouseDown && isOwnStatusButton(at: point)) {
             dismiss()
+        }
+    }
+
+    /// Follows a Command-drag that starts on a menu bar item. It counts as a
+    /// drag of the item once MenuBarAgent shows the item in its drag window.
+    /// Returns true for the events it handles.
+    private func trackBarDrag(_ event: NSEvent, at point: CGPoint) -> Bool {
+        switch event.type {
+        case .leftMouseDown:
+            barDrag = nil
+            guard event.modifierFlags.contains(.command), barScreen(at: point) != nil,
+                  !isBlankBar(at: point), !isOwnStatusButton(at: point) else { return false }
+            let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first?.processIdentifier
+            barDrag = (point, agent, agent.map(MenuBarOrder.agentWindows) ?? [], false)
+            return false
+        case .leftMouseDragged:
+            guard var drag = barDrag else { return false }
+            if !drag.began {
+                guard hypot(point.x - drag.start.x, point.y - drag.start.y) >= 4, let agent = drag.agent,
+                      !MenuBarOrder.agentWindows(agent).subtracting(drag.windows).isEmpty else { return true }
+                drag.began = true
+                barDrag = drag
+                onBarDrag(.began)
+            }
+            onBarDrag(.moved(point))
+            return true
+        case .leftMouseUp:
+            guard let drag = barDrag else { return false }
+            barDrag = nil
+            guard drag.began else { return false }
+            onBarDrag(.ended(from: drag.start, at: point))
+            return true
+        default:
+            return false
         }
     }
 

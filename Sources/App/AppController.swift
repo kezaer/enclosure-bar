@@ -98,6 +98,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         barClicks = MenuBarClickMonitor(open: { [weak self] in self?.togglePill() },
                                         dismiss: { [weak self] in self?.pill.hide() })
+        barClicks?.onBarDrag = { [weak self] in self?.barDrag($0) }
 
         Task {
             let diskRows = await Task.detached(priority: .utility) { SettingsRowCache.read() }.value
@@ -441,6 +442,55 @@ final class AppController: NSObject, NSApplicationDelegate {
         let window = SettingsWindow()
         window.prepare(cached: cachedSettings)
         preparedSettings = window
+    }
+
+    private var pillShownForBarDrag = false
+
+    /// Command-dragging a menu bar item opens the pill, so the item can be
+    /// dropped into it. Enclosure Bar's own reordering drags are ignored.
+    private func barDrag(_ drag: MenuBarClickMonitor.BarDrag) {
+        switch drag {
+        case .began:
+            guard quitState == .running, !preferences.isPaused, !enclosure.agentSessionActive,
+                  !enclosure.gate.isBusy, settings == nil else { return }
+            pillShownForBarDrag = true
+            pill.show(groups: enclosure.pillGroups)
+        case .moved(let point):
+            if pillShownForBarDrag { pill.showDrop(at: point) }
+        case .ended(let start, let point):
+            guard pillShownForBarDrag else { return }
+            pillShownForBarDrag = false
+            let position = pill.dropPosition(at: point)
+            pill.hide()
+            if let position { hideFromBar(at: start, before: position?.groupID) }
+        }
+    }
+
+    /// Hides the menu bar item that was at `start`, in the pill before `before`.
+    private func hideFromBar(at start: CGPoint, before: String?) {
+        enclosure.perform { [self] in
+            try await enclosure.endReveal()
+            // macOS puts the item back in its place after the drop.
+            try await Task.sleep(for: .milliseconds(300))
+            var contents = try await enclosure.settingsContents(using: .unread)
+            func dragged() -> SettingsItem? {
+                guard let slot = contents.slots.first(where: { $0.rect.insetBy(dx: 0, dy: -4).contains(start) }) else { return nil }
+                return contents.items.first { $0.id == slot.id }
+            }
+            guard var item = dragged() else { throw BarError("Enclosure Bar couldn’t tell which item was dragged. Try again, or use Settings.") }
+            // Whether a macOS item can be hidden depends on its System Settings switch.
+            if item.lockReason != nil, item.groupID.hasPrefix("com.apple.") {
+                contents = try await enclosure.settingsContents()
+                item = dragged() ?? item
+            }
+            if let reason = item.lockReason { throw BarError("\(item.name): \(reason)") }
+            guard !contents.hiddenGroups.contains(item.groupID) else { return }
+            var hidden = contents.hiddenGroups
+            hidden.insert(item.groupID, at: before.flatMap { hidden.firstIndex(of: $0) } ?? hidden.count)
+            let onBar = Set(contents.slots.map(\.id))
+            let shown = contents.items.filter { !hidden.contains($0.groupID) && onBar.contains($0.id) }.map(\.id)
+            _ = try await enclosure.apply(SettingsChoice(hiddenGroups: hidden, shown: shown, moved: []), to: contents)
+        }
     }
 
     /// Shows an app dragged out of the pill, placed where it was dropped.
