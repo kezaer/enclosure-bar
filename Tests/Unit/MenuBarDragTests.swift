@@ -90,7 +90,8 @@ func probeMenuBarDrags() throws {
         guard let mouse = NSEvent(cgEvent: event) else { throw BarError("Cannot convert an in-memory event.") }
         monitor.handle(mouse, local: local)
     }
-    let first = slots.min { $0.rect.midX < $1.rect.midX }!\n    for slot in slots {
+    let first = slots.min { $0.rect.midX < $1.rect.midX }!
+    for slot in slots {
         let id = String(slot.id.prefix { $0 != "|" })
         for top in [true, false] {
             changes.removeAll()
