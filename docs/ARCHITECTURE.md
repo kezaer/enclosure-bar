@@ -63,6 +63,8 @@ For an adjacent swap with a small, single-button third-party app, the marker can
 
 On release, Enclosure Bar waits for any moving native window to close and checks the actual order. If both buttons remain in their original positions, the first assisted drag event already crosses the neighbor’s center. On macOS 27.2.1, MenuBarAgent can place the item at that first event even when WindowServer refuses to move the floating window. The app checks the order after an early end too. If the swap still has not landed, moving the smaller button in the opposite direction produces the same order. System controls, spacers, multi-button apps and moves across a gap use only the direct path.
 
+When the native window closes, Accessibility can report the final frames while hit tests still return the bare menu bar. Before the first assisted swap, Enclosure Bar gives that specific result up to 120 ms to clear. A change in button positions, a different hit or new input cancels the attempt. The cursor stays visible during this check.
+
 macOS only lets apps reorder menu bar items by a Command-drag. `MenuBarOrder` synthesizes that drag and verifies the result. Each attempt is logged in memory (`Diagnostics.log`) for the Copy Diagnostics report in Settings, which also lists the displays, permissions and every MenuBarAgent window and item, for debugging Macs we can't see.
 
 ## Layout

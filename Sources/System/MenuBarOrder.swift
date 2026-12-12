@@ -12,6 +12,22 @@ struct BarSlot {
         !current.isEmpty && abs(current.width - rect.width) <= 2 &&
             abs(current.midX - rect.midX) <= 2 && abs(current.midY - rect.midY) <= 2
     }
+
+    enum Hit { case button, background, changed }
+
+    func classify(at point: CGPoint, role: String, sameProcess: Bool, frame: CGRect) -> Hit {
+        guard frame.contains(point) else { return .changed }
+        if role == "AXMenuBar" { return .background }
+        guard sameProcess, AX.buttonRoles.contains(role), abs(frame.midX - rect.midX) <= 2,
+              abs(frame.midY - rect.midY) <= 2 else { return .changed }
+        return .button
+    }
+
+    func hit(at point: CGPoint) -> Hit {
+        guard let hit = AX.hitTest(point) else { return .changed }
+        return classify(at: point, role: AX.role(hit), sameProcess: AX.pid(hit) == AX.pid(item.element),
+                        frame: AX.frame(hit))
+    }
 }
 
 enum MenuBarOrder {
@@ -249,18 +265,15 @@ enum MenuBarOrder {
         func placed() -> Bool {
             drop.isPlaced(sourceFrame: AX.frame(source.item.element), neighborFrame: AX.frame(neighbor.item.element))
         }
-        func stillInPlace(_ slot: BarSlot) -> Bool {
-            slot.matches(AX.frame(slot.item.element)) && isReachable(slot)
-        }
-        func canPress(_ start: CGPoint) -> Bool {
-            // Both centers have just been hit-tested by stillInPlace.
-            if start == swap?.start { return true }
-            if start.x == source.rect.midX { return true }
-            guard let hit = AX.hitTest(start), AX.pid(hit) == AX.pid(source.item.element),
-                  AX.buttonRoles.contains(AX.role(hit)) else { return false }
-            let actual = AX.frame(hit)
-            return actual.contains(start) && abs(actual.midX - source.rect.midX) <= 2 &&
-                abs(actual.midY - source.rect.midY) <= 2
+        func pressTarget(_ start: CGPoint) -> BarSlot.Hit {
+            guard source.matches(AX.frame(source.item.element)),
+                  neighbor.matches(AX.frame(neighbor.item.element)) else { return .changed }
+            for slot in [source, neighbor] {
+                let hit = slot.hit(at: CGPoint(x: slot.rect.midX, y: slot.rect.midY))
+                if hit != .button { return hit }
+            }
+            if start == swap?.start || start.x == source.rect.midX { return .button }
+            return source.hit(at: start)
         }
         if drop.session != .interrupted {
             // A short drag can finish on its own. If we missed the window,
@@ -288,10 +301,24 @@ enum MenuBarOrder {
             // WindowServer refuses the drag. Alternate equivalent moves.
             let alternate = attempt.isMultiple(of: 2) ? nil : swap
             let (start, end) = alternate ?? direct
-            guard input.unchanged, !agent.isTerminated, !CGEventSource.buttonState(.combinedSessionState, button: .left),
-                  !CGEventSource.buttonState(.combinedSessionState, button: .right),
-                  stillInPlace(source), stillInPlace(neighbor), canPress(start), input.unchanged,
-                  ProcessInfo.processInfo.systemUptime < deadline else { break }
+            // macOS can publish the final frames before hit tests stop
+            // returning the bare menu bar. Wait only for that specific case.
+            let hitLimit = min(deadline, ProcessInfo.processInfo.systemUptime + 0.12)
+            while true {
+                guard input.unchanged, !agent.isTerminated,
+                      !CGEventSource.buttonState(.combinedSessionState, button: .left),
+                      !CGEventSource.buttonState(.combinedSessionState, button: .right) else { return false }
+                let hit = pressTarget(start)
+                if hit == .button { break }
+                guard hit == .background, !began, swap != nil, drop.session != .interrupted,
+                      ProcessInfo.processInfo.systemUptime < hitLimit else {
+                    Diagnostics.log("Stopped reorder of \(source.id) before press: \(hit)")
+                    return false
+                }
+                Thread.sleep(forTimeInterval: 0.012)
+                if placed() { return true }
+            }
+            guard input.unchanged, ProcessInfo.processInfo.systemUptime < deadline else { return false }
             if !began {
                 guard CGDisplayHideCursor(display) == .success else { return false }
                 began = true

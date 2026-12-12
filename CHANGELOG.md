@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.25
+
+- Improved one-slot moves when the menu bar takes a moment to respond after you release a wide icon. Enclosure Bar checks the buttons again only if macOS still reports the menu bar background at the drop.
+
 ## 1.3.24
 
 - Fixed a case where a wide icon could snap back on the first drag. Enclosure Bar now remembers where you grabbed it even when macOS reports the floating icon’s position, and checks that both icons changed places.

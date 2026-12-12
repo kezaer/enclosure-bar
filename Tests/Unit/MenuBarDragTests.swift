@@ -221,6 +221,17 @@ func interruptedDragTests() {
     expect(!pressed.matches(.zero) && !pressed.matches(pressed.rect.offsetBy(dx: 64, dy: 0)),
            "an actual change still prevents an assisted press")
     expect(pressed.matches(pressed.rect.offsetBy(dx: 1, dy: 0)), "allow AX rounding at the press")
+    let center = CGPoint(x: pressed.rect.midX, y: pressed.rect.midY)
+    expect(pressed.classify(at: center, role: "AXMenuBar", sameProcess: false, frame: bar) == .background,
+           "the bar can remain exposed after a native drag restores both frames")
+    expect(pressed.classify(at: center, role: "AXMenuBarItem", sameProcess: true, frame: pressed.rect) == .button,
+           "only a button at its original center is ready")
+    expect(pressed.classify(at: center, role: "AXButton", sameProcess: false, frame: pressed.rect) == .changed &&
+           pressed.classify(at: center, role: "AXButton", sameProcess: true,
+                            frame: pressed.rect.offsetBy(dx: 15, dy: 0)) == .changed &&
+           pressed.classify(at: center, role: "AXWindow", sameProcess: false, frame: bar) == .changed &&
+           pressed.classify(at: center, role: "AXMenuBar", sameProcess: false, frame: .zero) == .changed,
+           "a new owner, moved button, overlay or missing bar invalidates the press")
     var relaunched = replacement
     relaunched.observedFrame = pressed.rect
     expect(layout([relaunched], press: pressed).isEmpty, "even an identical position cannot pass a press to a new process")
