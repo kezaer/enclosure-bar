@@ -64,7 +64,7 @@ final class MenuBarClickMonitor {
             }
             return
         case .leftMouseUp:
-            let drop = recovery?.release(point)
+            let drop = recovery?.release(point, commandHeld: event.modifierFlags.contains(.command))
             recovery = nil
             if let change = barDrag.release(at: point) {
                 onBarDrag(change)

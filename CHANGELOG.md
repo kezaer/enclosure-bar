@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.23
+
+- The insertion line for a wide item like Pacemark now responds as you drag it one slot sideways, even if macOS is slow to show or dismiss the floating icon. Keep Command held until you release over the marked slot.
+
 ## 1.3.22
 
 - Fixed a missed first Command-drag when macOS temporarily reports an empty position for a wide item like Pacemark. Enclosure Bar now reads only the display where you started dragging.

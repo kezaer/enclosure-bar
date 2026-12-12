@@ -258,13 +258,20 @@ enum MenuBarOrder {
             return actual.contains(start) && abs(actual.midX - source.rect.midX) <= 2 &&
                 abs(actual.midY - source.rect.midY) <= 2
         }
-        if let id = drop.nativeWindow {
-            // A short drag can finish on its own. Let the exact floating
-            // window close and the new order reach AX before deciding.
+        if drop.session != .interrupted {
+            // A short drag can finish on its own. If we missed the window,
+            // require every MenuBarAgent overlay to close before proceeding.
             let limit = ProcessInfo.processInfo.systemUptime + 0.25
             repeat {
-                guard input.unchanged, let visible = onScreen(id, agent: agent.processIdentifier),
-                      ProcessInfo.processInfo.systemUptime < limit else { return false }
+                guard input.unchanged, ProcessInfo.processInfo.systemUptime < limit else { return false }
+                let visible: Bool
+                if case .moving(let id) = drop.session {
+                    guard let open = onScreen(id, agent: agent.processIdentifier) else { return false }
+                    visible = open
+                } else {
+                    guard let windows = overlays(agent.processIdentifier) else { return false }
+                    visible = !windows.isEmpty
+                }
                 if !visible { break }
                 Thread.sleep(forTimeInterval: 0.008)
             } while true

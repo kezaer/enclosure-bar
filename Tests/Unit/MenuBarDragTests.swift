@@ -186,7 +186,7 @@ func interruptedDragTests() {
     let row = [slot("a", 1150), slot("b", 1190), slot("c", 1230, width: 150), slot("com.apple.menuextra.clock", 1380)]
     func drop(_ x: CGFloat, _ y: CGFloat = 15, from start: CGPoint = press,
               group: String = "a", slots: [BarSlot]? = nil) -> ReorderDrop? {
-        ReorderDrop.resolve(slots ?? row, group: group, press: start, drop: CGPoint(x: x, y: y), bar: bar)
+        ReorderDrop.resolve(slots ?? row, group: group, press: start, drop: CGPoint(x: x, y: y), bar: bar, session: .interrupted)
     }
     expect(drop(1218)?.neighbor.id == "b" && drop(1218)?.after == true, "leftmost crosses one neighbor")
     expect(drop(1270)?.neighbor.id == "b", "a wide icon must be crossed halfway")
@@ -218,25 +218,25 @@ func interruptedDragTests() {
     var relocated = lifted
     relocated.observedFrame = pressed.rect.offsetBy(dx: 64, dy: 0)
     expect(layout([relocated], press: pressed).only?.rect == relocated.observedFrame, "a real changed position takes precedence")
-    func swap(_ x: CGFloat, start: CGFloat = 1325, native: Int? = 42,
+    func swap(_ x: CGFloat, start: CGFloat = 1325, session: ReorderDrop.Session = .moving(42),
               visited: ClosedRange<CGFloat>? = nil) -> ReorderDrop? {
         ReorderDrop.resolve(wide, group: "widget", press: CGPoint(x: start, y: 19),
-                            drop: CGPoint(x: x, y: 19), bar: bar, nativeWindow: native, visited: visited)
+                            drop: CGPoint(x: x, y: 19), bar: bar, session: session, visited: visited)
     }
-    expect(swap(1279)?.neighbor.id == "left" && swap(1279)?.nativeWindow == 42, "one slot left inside a wide item")
+    expect(swap(1279)?.neighbor.id == "left" && swap(1279)?.session == .moving(42), "one slot left inside a wide item")
     expect(swap(1389)?.neighbor.id == "right" && swap(1389)?.after == true, "one wider slot right")
     let leftPath = swap(1279)?.path(releasedAt: CGPoint(x: 1279, y: 4))
     expect(leftPath?.start.x == 1279 && leftPath?.end.x == 1208.5, "resume at release and clear the left neighbor")
     let rightPath = swap(1389)?.path(releasedAt: CGPoint(x: 1389, y: 20))
     expect(rightPath?.start.x == 1389 && rightPath?.end.x == 1450.5, "shorten a rightward recovery too")
-    let longPath = swap(1214, native: nil)?.path(releasedAt: CGPoint(x: 1214, y: 19))
+    let longPath = swap(1214, session: .interrupted)?.path(releasedAt: CGPoint(x: 1214, y: 19))
     expect(longPath?.start.x == 1255.5, "the recovered press stays inside the original wide button")
     let narrowPath = drop(1218)?.path(releasedAt: CGPoint(x: 1218, y: 19))
     expect(narrowPath?.start.x == 1170 && narrowPath?.end.x == 1225, "retain the narrow drag path")
-    expect(swap(1279, native: nil)?.neighbor.id == "left", "the same short drop after an interruption")
+    expect(swap(1279, session: .interrupted)?.neighbor.id == "left", "the same short drop after an interruption")
     expect(swap(1300) == nil && swap(1370) == nil, "ignore small movements relative to each slot")
     expect(swap(1320, start: 1390) == nil && swap(1279, start: 1260) == nil, "do not swap back toward the center")
-    expect(swap(1214)?.nativeWindow == 42 && swap(1445)?.nativeWindow == 42,
+    expect(swap(1214)?.session == .moving(42) && swap(1445)?.session == .moving(42),
            "keep checking a marked swap until macOS has placed the item")
     expect(swap(1445, visited: 1200...1445) == nil && swap(1180) == nil, "do not take over a longer native drag")
     let rightSwap = swap(1418.5, start: 1340)
@@ -249,7 +249,7 @@ func interruptedDragTests() {
     expect(ReorderDrop.landingX(from: 90, to: 94, step: 0) == 92, "never start behind the press on a tiny move")
     for width: CGFloat in [20, 33, 46, 59, 64, 66] {
         let small = slot("small", 1406.5, width: width)
-        let request = ReorderDrop(source: wide[1], neighbor: small, after: true, nativeWindow: nil)
+        let request = ReorderDrop(source: wide[1], neighbor: small, after: true, session: .interrupted)
         let path = request.path(releasedAt: CGPoint(x: 1389, y: 16))
         let first = ReorderDrop.landingX(from: path.start.x, to: path.end.x, step: 0)
         expect(first > small.rect.midX + 0.5 && first < small.rect.maxX,
@@ -257,21 +257,38 @@ func interruptedDragTests() {
     }
     expect(rightSwap?.canSwapNeighbor == true && rightSwap?.swapPath().start.x == 1440.5 &&
            rightSwap?.swapPath().end.x == 1273.5, "the small neighbor can move left instead of lifting Pacemark again")
-    let leftSwap = swap(1214, start: 1280, native: nil)
+    let leftSwap = swap(1214, start: 1280, session: .interrupted)
     expect(leftSwap?.canSwapNeighbor == true && leftSwap?.swapPath().start.x == 1218.5 &&
            leftSwap?.swapPath().end.x == 1385.5, "swap the narrow button to the right")
     expect(swap(1356, start: 1292)?.neighbor.id == "right", "one slot from an off-center grab")
     expect(swap(1330, start: 1266) == nil, "a return to center cancels an off-center grab")
     func reversible(_ neighbor: BarSlot) -> Bool {
-        ReorderDrop(source: wide[1], neighbor: neighbor, after: true, nativeWindow: nil).canSwapNeighbor
+        ReorderDrop(source: wide[1], neighbor: neighbor, after: true, session: .interrupted).canSwapNeighbor
     }
     expect(!reversible(slot("com.apple.menuextra.battery", 1408.5)) && !reversible(slot("other|button", 1408.5)) &&
            !reversible(slot("other/key", 1408.5)), "never substitute system or multi-button items")
     expect(!reversible(slot("other", 1428)) && !reversible(slot("other", 1408.5, width: 16)) &&
            !reversible(slot("other", 1408.5, width: 100)), "never reverse across a gap, spacer or another wide item")
-    expect(swap(1214, native: nil)?.neighbor.id == "left", "an interrupted long drag still crosses the neighbor")
+    expect(swap(1214, session: .interrupted)?.neighbor.id == "left", "an interrupted long drag still crosses the neighbor")
     expect(swap(1279, visited: 1200...1325) == nil && swap(1389, visited: 1325...1450) == nil,
            "returning after crossing a neighbor cancels the shortcut")
+    // Replay the 63 pt off-center grab that failed when a 193 ms system
+    // drag ended outside the watcher's interruption window.
+    let reversed = [slot("small", 1241.5, width: 64), slot("widget", 1305.5, width: 167)]
+    let missed = ReorderDrop.resolve(reversed, group: "widget", press: CGPoint(x: 1328.5, y: 16),
+                                     drop: CGPoint(x: 1265.5, y: 16), bar: bar, session: .unconfirmed)
+    expect(missed?.neighbor.id == "small" && missed?.after == false, "mark the swap without a window sample")
+    expect(missed?.acceptsRelease(marked: missed, commandHeld: true) == true, "complete a marked Command-drag")
+    expect(missed?.acceptsRelease(marked: nil, commandHeld: true) == false &&
+           missed?.acceptsRelease(marked: missed, commandHeld: false) == false &&
+           missed?.acceptsRelease(marked: rightSwap, commandHeld: true) == false,
+           "a missing or different marker or releasing Command cancels an unconfirmed swap")
+    expect(swap(1389, session: .unconfirmed)?.neighbor.id == "right", "a short full-slot drag can mark early")
+    expect(swap(1442, start: 1405, session: .unconfirmed) == nil, "an edge grab must travel far enough")
+    expect(swap(1389, session: .unconfirmed, visited: 1325...1450) == nil &&
+           swap(1180, session: .unconfirmed) == nil, "skip reversals and overshoots without a window sample")
     expect(ReorderDrop.resolve(row, group: "a", press: press, drop: CGPoint(x: 1220, y: 19),
-                               bar: bar, nativeWindow: 42) == nil, "narrow native drags stay native")
+                               bar: bar, session: .unconfirmed) == nil, "an unseen narrow drag stays native")
+    expect(ReorderDrop.resolve(row, group: "a", press: press, drop: CGPoint(x: 1220, y: 19),
+                               bar: bar, session: .moving(42)) == nil, "narrow native drags stay native")
 }

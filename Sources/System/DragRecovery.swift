@@ -28,8 +28,7 @@ struct DragWindowWatch {
             }
             return .waiting
         }
-        // A stationary window that lingers is inconclusive. Only a window
-        // that actually moved can qualify for a short wide-item drop.
+        // A stationary window that lingers is inconclusive.
         if let r = windows[first.id] {
             missing = false
             if hypot(r.midX - first.center.x, r.midY - first.center.y) > 3 { return .moving(first.id) }
@@ -59,10 +58,20 @@ struct DragWindowWatch {
 }
 
 struct ReorderDrop {
+    enum Session: Equatable {
+        case unconfirmed, moving(Int), interrupted
+    }
+
     let source: BarSlot
     let neighbor: BarSlot
     let after: Bool
-    let nativeWindow: Int?
+    let session: Session
+
+    func acceptsRelease(marked: ReorderDrop?, commandHeld: Bool) -> Bool {
+        if session == .interrupted { return true }
+        guard let marked, marked.neighbor.id == neighbor.id, marked.after == after else { return false }
+        return session != .unconfirmed || commandHeld
+    }
 
     static func isWide(_ frame: CGRect) -> Bool {
         frame.width >= max(96, 2.5 * frame.height)
@@ -114,7 +123,7 @@ struct ReorderDrop {
     }
 
     static func resolve(_ slots: [BarSlot], group: String, press: CGPoint, drop: CGPoint, bar: CGRect,
-                        nativeWindow: Int? = nil, visited: ClosedRange<CGFloat>? = nil) -> ReorderDrop? {
+                        session: Session, visited: ClosedRange<CGFloat>? = nil) -> ReorderDrop? {
         guard bar.contains(press), bar.contains(drop), abs(press.x - drop.x) >= 8 else { return nil }
         let row = slots.filter { bar.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) && $0.rect.width > 3 }
         guard let source = row.filter({ String($0.id.prefix { $0 != "|" }) == group }).only,
@@ -153,13 +162,22 @@ struct ReorderDrop {
             neighbor = movable[next]
         }
         guard row.filter({ $0.id == neighbor.id }).count == 1 else { return nil }
-        let target = ReorderDrop(source: source, neighbor: neighbor, after: after, nativeWindow: nativeWindow)
-        if nativeWindow != nil, crossed != nil {
+        let target = ReorderDrop(source: source, neighbor: neighbor, after: after, session: session)
+        if session == .unconfirmed {
+            // Window sampling can miss a whole drag under load. Only offer
+            // a single, deliberate swap, even for a grab right at the edge.
+            let distance = after ? neighbor.rect.maxX - source.rect.maxX : source.rect.minX - neighbor.rect.minX
+            let travel = after ? drop.x - press.x : press.x - drop.x
+            guard target.canSwapNeighbor, travel >= max(28, distance * 0.8) else { return nil }
+        }
+        if session != .interrupted, crossed != nil {
             // Keep marking an adjacent wide swap across the midpoint. If
             // macOS completes it, the post-release order check does nothing.
             guard target.canSwapNeighbor, neighbor.rect.minX - 3 <= drop.x, drop.x <= neighbor.rect.maxX + 3,
-                  let index = movable.firstIndex(where: { $0.id == neighbor.id }) else { return nil }
-            if let visited, let sourceIndex = movable.firstIndex(where: { $0.id == source.id }) {
+                  let index = movable.firstIndex(where: { $0.id == neighbor.id }),
+                  let sourceIndex = movable.firstIndex(where: { $0.id == source.id }),
+                  abs(index - sourceIndex) == 1 else { return nil }
+            if let visited {
                 let first = min(index, sourceIndex), last = max(index, sourceIndex)
                 if first > movable.startIndex, visited.lowerBound <= movable[first - 1].rect.midX { return nil }
                 if last + 1 < movable.endIndex, visited.upperBound >= movable[last + 1].rect.midX { return nil }
@@ -180,7 +198,7 @@ final class DragRecovery {
     private let initialLayout: Task<[BarSlot], Never>?
     private var task: Task<Void, Never>?
     private var layout: [BarSlot]?
-    private var nativeWindow: Int?
+    private var session = ReorderDrop.Session.unconfirmed
     private var visited: ClosedRange<CGFloat>
     private var latest: CGPoint
     private var marker: NSPanel?
@@ -218,17 +236,31 @@ final class DragRecovery {
         if layout != nil { updateMarker(); return }
         guard task == nil, abs(point.x - press.x) >= 1 else { return }
         task = Task { [weak self, press, bar, initialLayout, frame] in
-            let result = await DragWindowWatch.observe(press: press, bar: bar, wideFrame: initialLayout == nil ? nil : frame)
+            // Let the press layout drive the wide-item marker immediately.
+            // Waiting for a window sample used to lose very brief drags.
+            async let observation = DragWindowWatch.observe(press: press, bar: bar, wideFrame: initialLayout == nil ? nil : frame)
+            if let initialLayout {
+                let slots = await initialLayout.value
+                guard !Task.isCancelled, CGEventSource.buttonState(.combinedSessionState, button: .left) else { return }
+                self?.layout = slots
+                self?.updateMarker()
+            }
+            let result = await observation
             guard !Task.isCancelled else { return }
             switch result {
-            case .moving(let id) where initialLayout != nil: self?.nativeWindow = id
-            case .interrupted: Diagnostics.log("Native menu bar drag ended while still pressed")
+            case .moving(let id) where initialLayout != nil: self?.session = .moving(id)
+            case .interrupted:
+                self?.session = .interrupted
+                Diagnostics.log("Native menu bar drag ended while still pressed")
+                if initialLayout == nil {
+                    let slots = await Self.readLayout(at: press, bar: bar).value
+                    guard !Task.isCancelled, CGEventSource.buttonState(.combinedSessionState, button: .left) else { return }
+                    self?.layout = slots
+                }
             default: return
             }
-            let slots = await (initialLayout ?? Self.readLayout(at: press, bar: bar)).value
             guard let self, !Task.isCancelled, keysUnchanged,
                   CGEventSource.buttonState(.combinedSessionState, button: .left) else { return }
-            layout = slots
             updateMarker()
         }
     }
@@ -236,7 +268,7 @@ final class DragRecovery {
     private func drop(_ point: CGPoint) -> ReorderDrop? {
         guard let layout, keysUnchanged,
               let target = ReorderDrop.resolve(layout, group: group, press: press, drop: point, bar: bar,
-                                               nativeWindow: nativeWindow, visited: visited) else { return nil }
+                                               session: session, visited: visited) else { return nil }
         if initialLayout != nil, abs(target.source.rect.midX - frame.midX) > 2 { return nil }
         return target
     }
@@ -245,7 +277,7 @@ final class DragRecovery {
         guard let primary = NSScreen.screens.first else { cancel(); return }
         // When the floating widget vanished, keep its width and grab point
         // visible without capturing pixels or covering the menu bar.
-        if initialLayout != nil, nativeWindow == nil, layout?.isEmpty == false {
+        if initialLayout != nil, session == .interrupted, layout?.isEmpty == false {
             let trail = underline ?? PillDrag.makeMarker()
             underline = trail
             let x = min(max(frame.minX + latest.x - press.x, bar.minX), bar.maxX - frame.width)
@@ -266,11 +298,9 @@ final class DragRecovery {
         if !line.isVisible { line.orderFrontRegardless() }
     }
 
-    func release(_ point: CGPoint) -> ReorderDrop? {
+    func release(_ point: CGPoint, commandHeld: Bool) -> ReorderDrop? {
         defer { cancel() }
-        guard let target = drop(point) else { return nil }
-        // Never assist a live native drag unless the person saw this target.
-        if nativeWindow != nil, marked?.neighbor.id != target.neighbor.id { return nil }
+        guard let target = drop(point), target.acceptsRelease(marked: marked, commandHeld: commandHeld) else { return nil }
         return target
     }
 
