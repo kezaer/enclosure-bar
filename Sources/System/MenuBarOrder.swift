@@ -70,6 +70,7 @@ enum MenuBarOrder {
         static let fast = DragProfile(interval: 0.008, startTimeout: 0.35, glideSteps: 12, dwell: 0.03, attempts: 8)
         static let careful = DragProfile(interval: 0.012, startTimeout: 0.8, glideSteps: 16, dwell: 0.1, attempts: 4)
         static let recovery = DragProfile(interval: 0.006, startTimeout: 0.23, glideSteps: 6, dwell: 0.022, attempts: 5)
+        static let adjacent = DragProfile(interval: 0.008, startTimeout: 0.20, glideSteps: 5, dwell: 0.025, attempts: 8)
     }
 
     /// MenuBarAgent's overlay-level windows on screen. A Command-drag shows the
@@ -111,22 +112,22 @@ enum MenuBarOrder {
     /// through the HID system. The drag window closing before the release
     /// shows that, so the caller can press again at once.
     private static func dragAttempt(from start: CGPoint, to end: CGPoint, profile: DragProfile, agent: pid_t?,
-                                    number: Int64, input: ReorderInput? = nil) -> DragOutcome {
-        let source = input == nil ? nil : CGEventSource(stateID: .hidSystemState)
-        let flags: CGEventFlags = input == nil ? .maskCommand : [.maskCommand, .maskNonCoalesced]
-        var lastX = start.x
+                                    number: Int64, input: ReorderInput? = nil, adjacent: Bool = false) -> DragOutcome {
         func post(_ type: CGEventType, _ x: CGFloat) {
-            let dx = input == nil ? 0 : Int64(x.rounded() - lastX.rounded())
-            Mouse.post(type, at: CGPoint(x: x, y: start.y), flags: flags, number: number, source: source, deltaX: dx)
-            lastX = x
+            Mouse.post(type, at: CGPoint(x: x, y: start.y), flags: .maskCommand, number: number)
         }
         func interrupted() -> Bool {
             guard let input, !input.unchanged else { return false }
             // Balance our synthetic press without releasing a newer physical one.
             if !input.newLeftClick {
-                Mouse.post(.leftMouseUp, at: CGEvent(source: nil)?.location ?? start, flags: flags, number: number, source: source)
+                Mouse.post(.leftMouseUp, at: CGEvent(source: nil)?.location ?? start, flags: .maskCommand, number: number)
             }
             return true
+        }
+        if adjacent {
+            guard input?.unchanged == true else { return .interrupted }
+            Mouse.post(.mouseMoved, at: start, flags: [])
+            Thread.sleep(forTimeInterval: 0.012)
         }
         let before = agent.map(agentWindows) ?? []
         var floating: Int?
@@ -142,17 +143,23 @@ enum MenuBarOrder {
         post(.leftMouseDown, start.x)
         // Give the press its own frame. Advance in the requested direction
         // until the floating window appears, without shaking the item.
-        if input != nil { Thread.sleep(forTimeInterval: 0.018) }
+        if input != nil { Thread.sleep(forTimeInterval: 0.008) }
         let direction: CGFloat = end.x < start.x ? -1 : 1
         var nudge: CGFloat = input == nil ? 2 : 3, started = false
+        var from = start.x, step = 0
         while ProcessInfo.processInfo.systemUptime - began < profile.startTimeout {
-            nudge = input != nil ? min(9, nudge + 1) : (nudge == 2 ? 4 : 2)
+            if adjacent {
+                from = ReorderDrop.landingX(from: start.x, to: end.x, step: step)
+                step += 1
+            } else {
+                nudge = input != nil ? min(9, nudge + 1) : (nudge == 2 ? 4 : 2)
+                from = start.x + direction * nudge
+            }
             if interrupted() { return .interrupted }
-            post(.leftMouseDragged, start.x + direction * nudge)
+            post(.leftMouseDragged, from)
             Thread.sleep(forTimeInterval: profile.interval)
             if dragWindowOpen() { started = true; break }
         }
-        let from = start.x + direction * nudge
         var x = from
         for step in 1...profile.glideSteps {
             if interrupted() { return .interrupted }
@@ -200,7 +207,7 @@ enum MenuBarOrder {
         let source = drop.source, neighbor = drop.neighbor
         let direct = drop.path(releasedAt: point)
         let swap = drop.canSwapNeighbor ? drop.swapPath() : nil
-        let profile = DragProfile.recovery
+        let profile = swap == nil ? DragProfile.recovery : .adjacent
         let deadline = ProcessInfo.processInfo.systemUptime + 1.1
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first,
               let pointer = CGEvent(source: nil), hypot(pointer.location.x - point.x, pointer.location.y - point.y) < 5,
@@ -262,7 +269,7 @@ enum MenuBarOrder {
         for attempt in 0..<profile.attempts {
             // Don't keep picking up the wide widget at the same edge if
             // WindowServer refuses the drag. Alternate equivalent moves.
-            let alternate = attempt.isMultiple(of: 2) ? swap : nil
+            let alternate = attempt.isMultiple(of: 2) ? nil : swap
             let (start, end) = alternate ?? direct
             guard input.unchanged, !agent.isTerminated, !CGEventSource.buttonState(.combinedSessionState, button: .left),
                   !CGEventSource.buttonState(.combinedSessionState, button: .right),
@@ -273,10 +280,15 @@ enum MenuBarOrder {
                 began = true
             }
             let result = dragAttempt(from: start, to: end, profile: profile, agent: agent.processIdentifier,
-                                     number: numbers.next(), input: input)
+                                     number: numbers.next(), input: input, adjacent: swap != nil)
             Diagnostics.log("Reorder recovery \(source.id) via \(alternate == nil ? source.id : neighbor.id): \(result.rawValue)")
             if result == .interrupted { return false }
-            let settle = ProcessInfo.processInfo.systemUptime + (result == .ended ? 0.012 : 0.22)
+            if result == .ended {
+                if placed() { return true }
+                Thread.sleep(forTimeInterval: 0.008)
+                continue
+            }
+            let settle = ProcessInfo.processInfo.systemUptime + 0.22
             repeat {
                 if placed() { return true }
                 if !input.unchanged { return false }

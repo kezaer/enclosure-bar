@@ -88,6 +88,13 @@ struct ReorderDrop {
                 CGPoint(x: after ? a.minX + b.width / 2 : a.maxX - b.width / 2, y: b.midY))
     }
 
+    /// The floating window is centered on the first drag event. For a
+    /// confirmed one-slot move, only animate the last few points of travel.
+    static func landingX(from start: CGFloat, to end: CGFloat, step: Int) -> CGFloat {
+        let remaining = max(0, min(10, abs(end - start) / 2) - CGFloat(step))
+        return end + (start < end ? -remaining : remaining)
+    }
+
     /// MenuBarAgent centers the floating item under the pointer. Picking a
     /// wide item up at its old center would visibly rewind the whole drag.
     func path(releasedAt point: CGPoint) -> (start: CGPoint, end: CGPoint) {
