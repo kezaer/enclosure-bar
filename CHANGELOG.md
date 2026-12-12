@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.17
+
+- Command-drag an icon sideways to rearrange the menu bar. Enclosure Bar stays closed until you drag down out of the bar.
+- If you drag sideways first and then drop into Enclosure Bar, it remembers the icon you grabbed, even if another icon has moved into its old spot.
+- Releasing inside the menu bar keeps the icon there, even along the bottom edge of the bar.
+
 ## 1.3.16
 
 - Wi-Fi, Battery, Sound, Bluetooth and Kumo now update while the popout is open, even without Screen Recording. Hover over an icon for details. Kumo’s filled cloud means its core is ready.
