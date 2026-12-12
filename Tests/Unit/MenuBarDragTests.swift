@@ -226,11 +226,19 @@ func interruptedDragTests() {
     let rightSwap = swap(1418.5, start: 1340)
     let landingRight = (0...12).map { ReorderDrop.landingX(from: 1392.5, to: 1451.5, step: $0) }
     let landingLeft = (0...12).map { ReorderDrop.landingX(from: 1321.5, to: 1262.5, step: $0) }
-    expect(landingRight.first == 1441.5 && landingRight.last == 1451.5 && landingRight == landingRight.sorted(),
+    expect(landingRight.first == 1448.5 && landingRight.last == 1451.5 && landingRight == landingRight.sorted(),
            "the first frame starts over the neighbor and settles without reversing")
-    expect(landingLeft.first == 1272.5 && landingLeft.last == 1262.5 && landingLeft == landingLeft.sorted(by: >),
+    expect(landingLeft.first == 1265.5 && landingLeft.last == 1262.5 && landingLeft == landingLeft.sorted(by: >),
            "leftward placement also stays in the target slot")
-    expect(ReorderDrop.landingX(from: 90, to: 98, step: 0) == 94, "never start behind the press on a tiny move")
+    expect(ReorderDrop.landingX(from: 90, to: 94, step: 0) == 92, "never start behind the press on a tiny move")
+    for width: CGFloat in [20, 33, 46, 59, 64, 66] {
+        let small = slot("small", 1406.5, width: width)
+        let request = ReorderDrop(source: wide[1], neighbor: small, after: true, nativeWindow: nil)
+        let path = request.path(releasedAt: CGPoint(x: 1389, y: 16))
+        let first = ReorderDrop.landingX(from: path.start.x, to: path.end.x, step: 0)
+        expect(first > small.rect.midX + 0.5 && first < small.rect.maxX,
+               "a first-frame drop crosses even the half-point AX rounding gap")
+    }
     expect(rightSwap?.canSwapNeighbor == true && rightSwap?.swapPath().start.x == 1440.5 &&
            rightSwap?.swapPath().end.x == 1273.5, "the small neighbor can move left instead of lifting Pacemark again")
     let leftSwap = swap(1214, start: 1280, native: nil)

@@ -88,10 +88,12 @@ struct ReorderDrop {
                 CGPoint(x: after ? a.minX + b.width / 2 : a.maxX - b.width / 2, y: b.midY))
     }
 
-    /// The floating window is centered on the first drag event. For a
-    /// confirmed one-slot move, only animate the last few points of travel.
+    /// If WindowServer declines the drag, MenuBarAgent can still drop at
+    /// the first drag event. Put it past the neighbor's midpoint immediately.
+    /// A reversible neighbor is at least 20 pt wide, so the endpoint clears
+    /// that midpoint by at least 5 pt, including for the narrowest swap.
     static func landingX(from start: CGFloat, to end: CGFloat, step: Int) -> CGFloat {
-        let remaining = max(0, min(10, abs(end - start) / 2) - CGFloat(step))
+        let remaining = max(0, min(3, abs(end - start) / 2) - CGFloat(step))
         return end + (start < end ? -remaining : remaining)
     }
 
