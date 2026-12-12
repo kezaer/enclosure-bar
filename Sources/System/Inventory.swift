@@ -309,13 +309,14 @@ enum Mouse {
     /// `number` tags a press, its drags and its release as one gesture, as
     /// hardware events are; MenuBarAgent's drags need it.
     static func post(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags? = nil, number: Int64? = nil,
-                     button: CGMouseButton = .left) {
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { return }
+                     button: CGMouseButton = .left, source: CGEventSource? = nil, deltaX: Int64 = 0) {
+        guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { return }
         if let flags {
             event.flags = flags
             if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
         }
         if let number { event.setIntegerValueField(.mouseEventNumber, value: number) }
+        if deltaX != 0 { event.setIntegerValueField(.mouseEventDeltaX, value: deltaX) }
         lastPost = ProcessInfo.processInfo.systemUptime
         event.post(tap: .cghidEventTap)
     }

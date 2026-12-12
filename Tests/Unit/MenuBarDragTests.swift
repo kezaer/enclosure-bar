@@ -120,6 +120,22 @@ func probeMenuBarDrags() throws {
 }
 
 func interruptedDragTests() {
+    var numbers = DragNumbers(seed: 12_590)
+    expect(numbers.next() == 12_591 && numbers.next() == 12_592, "rapid retries have distinct event numbers")
+    var wrap = DragNumbers(seed: 32_766)
+    expect(wrap.next() == 32_767 && wrap.next() == 1, "drag event numbers stay nonzero at rollover")
+    let input = ReorderInput()
+    input.observe(.leftMouseUp)
+    expect(input.unchanged, "the original release cannot cancel recovery")
+    input.observe(.mouseMoved)
+    expect(!input.unchanged && input.pointerMoved && !input.newLeftClick, "yield to motion but balance the synthetic press")
+    input.observe(.leftMouseDown)
+    expect(input.newLeftClick && input.newClick, "never release a later press")
+    for type in [NSEvent.EventType.scrollWheel, .keyDown, .otherMouseDown, .rightMouseDown, .leftMouseDragged] {
+        let other = ReorderInput()
+        other.observe(type)
+        expect(!other.unchanged && !other.newLeftClick, "new input supersedes a recovery immediately")
+    }
     let bar = CGRect(x: 0, y: 0, width: 1800, height: 39)
     let press = CGPoint(x: 1170, y: 2)
     let window = CGRect(x: 1134, y: -41, width: 72, height: 80)

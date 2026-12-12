@@ -111,16 +111,20 @@ enum MenuBarOrder {
     /// through the HID system. The drag window closing before the release
     /// shows that, so the caller can press again at once.
     private static func dragAttempt(from start: CGPoint, to end: CGPoint, profile: DragProfile, agent: pid_t?,
-                                    input: ReorderInput? = nil) -> DragOutcome {
-        let number = Int64(CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)) + 1
+                                    number: Int64, input: ReorderInput? = nil) -> DragOutcome {
+        let source = input == nil ? nil : CGEventSource(stateID: .hidSystemState)
+        let flags: CGEventFlags = input == nil ? .maskCommand : [.maskCommand, .maskNonCoalesced]
+        var lastX = start.x
         func post(_ type: CGEventType, _ x: CGFloat) {
-            Mouse.post(type, at: CGPoint(x: x, y: start.y), flags: .maskCommand, number: number)
+            let dx = input == nil ? 0 : Int64(x.rounded() - lastX.rounded())
+            Mouse.post(type, at: CGPoint(x: x, y: start.y), flags: flags, number: number, source: source, deltaX: dx)
+            lastX = x
         }
         func interrupted() -> Bool {
             guard let input, !input.unchanged else { return false }
             // Balance our synthetic press without releasing a newer physical one.
             if !input.newLeftClick {
-                Mouse.post(.leftMouseUp, at: CGEvent(source: nil)?.location ?? start, flags: .maskCommand, number: number)
+                Mouse.post(.leftMouseUp, at: CGEvent(source: nil)?.location ?? start, flags: flags, number: number, source: source)
             }
             return true
         }
@@ -134,17 +138,15 @@ enum MenuBarOrder {
             return !opened.isEmpty
         }
         let began = ProcessInfo.processInfo.systemUptime
-        if let input {
-            guard input.unchanged else { return .interrupted }
-            input.expectPress()
-        }
+        if let input, !input.unchanged { return .interrupted }
         post(.leftMouseDown, start.x)
-        // Recovery holds the initial displacement steady so the item
-        // doesn't visibly vibrate while waiting for the drag to start.
+        // Give the press its own frame. Advance in the requested direction
+        // until the floating window appears, without shaking the item.
+        if input != nil { Thread.sleep(forTimeInterval: 0.018) }
         let direction: CGFloat = end.x < start.x ? -1 : 1
-        var nudge: CGFloat = 2, started = false
+        var nudge: CGFloat = input == nil ? 2 : 3, started = false
         while ProcessInfo.processInfo.systemUptime - began < profile.startTimeout {
-            nudge = input != nil || nudge == 2 ? 4 : 2
+            nudge = input != nil ? min(9, nudge + 1) : (nudge == 2 ? 4 : 2)
             if interrupted() { return .interrupted }
             post(.leftMouseDragged, start.x + direction * nudge)
             Thread.sleep(forTimeInterval: profile.interval)
@@ -185,8 +187,10 @@ enum MenuBarOrder {
 
     /// Complete only the missed move, on the original display and between
     /// the same two buttons. Never queue a delayed replay against a new layout.
-    static func recover(_ drop: ReorderDrop, releasedAt point: CGPoint) async -> Bool {
+    @MainActor static func recover(_ drop: ReorderDrop, releasedAt point: CGPoint) async -> Bool {
         let input = ReorderInput()
+        guard input.start() else { return false }
+        defer { input.stop() }
         return await Task.detached(priority: .userInitiated) {
             recover(drop, releasedAt: point, input: input)
         }.value
@@ -254,6 +258,7 @@ enum MenuBarOrder {
             Thread.sleep(forTimeInterval: 0.035)
             if placed() { return true }
         }
+        var numbers = DragNumbers(seed: CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown))
         for attempt in 0..<profile.attempts {
             // Don't keep picking up the wide widget at the same edge if
             // WindowServer refuses the drag. Alternate equivalent moves.
@@ -267,7 +272,8 @@ enum MenuBarOrder {
                 guard CGDisplayHideCursor(display) == .success else { return false }
                 began = true
             }
-            let result = dragAttempt(from: start, to: end, profile: profile, agent: agent.processIdentifier, input: input)
+            let result = dragAttempt(from: start, to: end, profile: profile, agent: agent.processIdentifier,
+                                     number: numbers.next(), input: input)
             Diagnostics.log("Reorder recovery \(source.id) via \(alternate == nil ? source.id : neighbor.id): \(result.rawValue)")
             if result == .interrupted { return false }
             let settle = ProcessInfo.processInfo.systemUptime + (result == .ended ? 0.012 : 0.22)
@@ -311,6 +317,7 @@ enum MenuBarOrder {
         }
         let began = ProcessInfo.processInfo.systemUptime
         var outcomes = [String]()
+        var numbers = DragNumbers(seed: CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown))
         for attempt in 0..<profile.attempts {
             if attempt > 0 {
                 Thread.sleep(forTimeInterval: 0.04)
@@ -319,7 +326,7 @@ enum MenuBarOrder {
                 guard abs(AX.frame(source.item.element).midX - start.x) < 3 else { break }
             }
             guard isReachable(source), isReachable(anchor) else { break }
-            var outcome = dragAttempt(from: start, to: end, profile: profile, agent: agent)
+            var outcome = dragAttempt(from: start, to: end, profile: profile, agent: agent, number: numbers.next())
             if outcome == .dropped {
                 let deadline = ProcessInfo.processInfo.systemUptime + 0.2
                 while !placed() && ProcessInfo.processInfo.systemUptime < deadline { Thread.sleep(forTimeInterval: 0.01) }

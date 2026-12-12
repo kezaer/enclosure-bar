@@ -272,28 +272,63 @@ final class DragRecovery {
     }
 }
 
-/// Recovery posts only presses, drags and releases. A new click, scroll,
-/// keystroke or free pointer movement supersedes the old gesture.
-final class ReorderInput {
-    private static func count(_ type: CGEventType) -> UInt32 {
-        CGEventSource.counterForEventType(.combinedSessionState, eventType: type)
+/// Quartz can report the same global event count for several consecutive
+/// presses. Watch actual input for the lifetime of this one assisted move.
+/// No event is filtered or changed, and no key or pointer data is stored.
+final class ReorderInput: @unchecked Sendable {
+    private let lock = NSLock()
+    private var left = false, clicked = false, moved = false, cancelled = false
+    @MainActor private var monitors: [Any] = []
+
+    @MainActor func start() -> Bool {
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown,
+                                           .mouseMoved, .leftMouseDragged, .scrollWheel, .keyDown]
+        func record(_ event: NSEvent) {
+            guard event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return }
+            observe(event.type)
+        }
+        guard let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: record) else { return false }
+        monitors.append(global)
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { event in
+            record(event)
+            return event
+        }) { monitors.append(local) }
+        return true
     }
 
-    private let moved = ReorderInput.count(.mouseMoved)
-    private let clicks = ReorderInput.count(.leftMouseDown)
-    private let right = ReorderInput.count(.rightMouseDown)
-    private let other = ReorderInput.count(.otherMouseDown)
-    private let keys = ReorderInput.count(.keyDown)
-    private let scroll = ReorderInput.count(.scrollWheel)
-    private var presses: UInt32 = 0
-
-    func expectPress() { presses += 1 }
-    var newLeftClick: Bool { Self.count(.leftMouseDown) &- clicks > presses }
-    var newClick: Bool {
-        newLeftClick || Self.count(.rightMouseDown) != right || Self.count(.otherMouseDown) != other
+    @MainActor func stop() {
+        for monitor in monitors { NSEvent.removeMonitor(monitor) }
+        monitors.removeAll()
     }
-    var pointerMoved: Bool { Self.count(.mouseMoved) != moved }
-    var unchanged: Bool {
-        !pointerMoved && !newClick && Self.count(.keyDown) == keys && Self.count(.scrollWheel) == scroll
+
+    func observe(_ type: NSEvent.EventType) {
+        lock.withLock {
+            switch type {
+            case .leftMouseDown: left = true; clicked = true
+            case .rightMouseDown, .otherMouseDown: clicked = true
+            case .mouseMoved, .leftMouseDragged: moved = true
+            case .scrollWheel, .keyDown: break
+            default: return
+            }
+            cancelled = true
+        }
+    }
+
+    var newLeftClick: Bool { lock.withLock { left } }
+    var newClick: Bool { lock.withLock { clicked } }
+    var pointerMoved: Bool { lock.withLock { moved } }
+    var unchanged: Bool { lock.withLock { !cancelled } }
+}
+
+/// A drag number joins the press, every delta and the release. Seed once
+/// per recovery instead of asking the delayed system counter on each retry.
+struct DragNumbers {
+    private var value: UInt32
+
+    init(seed: UInt32) { value = seed }
+
+    mutating func next() -> Int64 {
+        value = value % UInt32(Int16.max) + 1
+        return Int64(value)
     }
 }
