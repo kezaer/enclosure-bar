@@ -211,6 +211,19 @@ enum MenuBarOrder {
             return !current.isEmpty && abs(current.midX - slot.rect.midX) <= 2 &&
                 abs(current.midY - slot.rect.midY) <= 2 && isReachable(slot)
         }
+        if let id = drop.nativeWindow {
+            // A short drag can finish on its own. Let the exact floating
+            // window close and the new order reach AX before deciding.
+            let limit = ProcessInfo.processInfo.systemUptime + 0.25
+            repeat {
+                guard input.unchanged, let windows = overlays(agent.processIdentifier),
+                      ProcessInfo.processInfo.systemUptime < limit else { return false }
+                if windows[id] == nil { break }
+                Thread.sleep(forTimeInterval: 0.008)
+            } while true
+            Thread.sleep(forTimeInterval: 0.035)
+            if placed() { return true }
+        }
         for _ in 0..<profile.attempts {
             guard input.unchanged, !agent.isTerminated, !CGEventSource.buttonState(.combinedSessionState, button: .left),
                   !CGEventSource.buttonState(.combinedSessionState, button: .right),

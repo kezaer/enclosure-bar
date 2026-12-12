@@ -42,12 +42,12 @@ final class MenuBarClickMonitor {
             if !local, event.type == .leftMouseDown, event.modifierFlags.contains(.command),
                event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()),
                let bar = barFrame(at: point),
-               let id = MenuBarDrag.source(at: CGPoint(x: point.x, y: bar.midY)) {
+               let source = MenuBarDrag.source(at: CGPoint(x: point.x, y: bar.midY)) {
                 downPoint = nil
                 dismiss()
-                barDrag.press(id, at: point, barBottom: bar.maxY)
-                if canRecover(), !SettingsItem.pinnedGroups.contains(id) {
-                    recovery = DragRecovery(group: id, press: point, bar: bar)
+                barDrag.press(source.id, at: point, barBottom: bar.maxY)
+                if canRecover(), !SettingsItem.pinnedGroups.contains(source.id) {
+                    recovery = DragRecovery(group: source.id, frame: source.frame, press: point, bar: bar)
                 }
                 return
             }

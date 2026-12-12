@@ -135,11 +135,11 @@ func interruptedDragTests() {
     expect(sample([:], 0.11) == .waiting, "a single missed observation is inconclusive")
     expect(sample([:], 0.13) == .interrupted, "recover a short-lived stationary window while still held")
     watch = started
-    expect(sample([10: window.offsetBy(dx: 7, dy: 0)], 0.08) == .tracking, "a moving window is native")
+    expect(sample([10: window.offsetBy(dx: 7, dy: 0)], 0.08) == .moving(10), "retain the exact native window")
     watch = started
-    expect(sample([10: window], 0.26) == .tracking, "a sustained drag stays native")
+    expect(sample([10: window], 0.26) == .ignore, "a sustained stationary window is inconclusive")
     watch = started
-    expect(sample([:], 0.14, held: false) == .tracking, "never retry a normal mouse-up")
+    expect(sample([:], 0.14, held: false) == .ignore, "never retry a normal mouse-up")
     watch = started
     _ = sample([:], 0.08)
     _ = sample([10: window], 0.10)
@@ -169,4 +169,23 @@ func interruptedDragTests() {
     expect(drop(1218, slots: row + [slot("a|other", 1480)]) == nil, "do not guess the button of a multi-item app")
     expect(drop(1218, from: CGPoint(x: 1400, y: 10), group: "com.apple.menuextra.clock") == nil,
            "never move the clock")
+
+    let wide = [slot("left", 1195.5, width: 46), slot("widget", 1241.5, width: 167),
+                slot("right", 1408.5, width: 64), slot("com.apple.menuextra.clock", 1472.5)]
+    func swap(_ x: CGFloat, start: CGFloat = 1325, native: Int? = 42,
+              visited: ClosedRange<CGFloat>? = nil) -> ReorderDrop? {
+        ReorderDrop.resolve(wide, group: "widget", press: CGPoint(x: start, y: 19),
+                            drop: CGPoint(x: x, y: 19), bar: bar, nativeWindow: native, visited: visited)
+    }
+    expect(swap(1279)?.neighbor.id == "left" && swap(1279)?.nativeWindow == 42, "one slot left inside a wide item")
+    expect(swap(1389)?.neighbor.id == "right" && swap(1389)?.after == true, "one wider slot right")
+    expect(swap(1279, native: nil)?.neighbor.id == "left", "the same short drop after an interruption")
+    expect(swap(1300) == nil && swap(1370) == nil, "ignore small movements relative to each slot")
+    expect(swap(1320, start: 1390) == nil && swap(1279, start: 1260) == nil, "do not swap back toward the center")
+    expect(swap(1214) == nil && swap(1445) == nil, "normal native reorders need no follow-up")
+    expect(swap(1214, native: nil)?.neighbor.id == "left", "an interrupted long drag still crosses the neighbor")
+    expect(swap(1279, visited: 1200...1325) == nil && swap(1389, visited: 1325...1450) == nil,
+           "returning after crossing a neighbor cancels the shortcut")
+    expect(ReorderDrop.resolve(row, group: "a", press: press, drop: CGPoint(x: 1220, y: 19),
+                               bar: bar, nativeWindow: 42) == nil, "narrow native drags stay native")
 }
