@@ -144,6 +144,10 @@ func interruptedDragTests() {
     _ = sample([:], 0.08)
     _ = sample([10: window], 0.10)
     expect(sample([:], 0.12) == .waiting, "a reappearing window resets the missing count")
+    watch = DragWindowWatch()
+    _ = sample([54: window.offsetBy(dx: 18, dy: 0)], 0.02)
+    _ = sample([:], 0.06)
+    expect(sample([:], 0.08) == .interrupted, "a quick start can put the first frame past the press")
 
     func slot(_ id: String, _ x: CGFloat, width: CGFloat = 40) -> BarSlot {
         let item = Item(element: AX.system, itemID: id, label: id)
@@ -160,6 +164,7 @@ func interruptedDragTests() {
     expect(drop(1155, from: CGPoint(x: 1300, y: 15), group: "c")?.after == false, "can move to the beginning")
     expect(drop(1199) == nil && drop(1175) == nil, "a drop within the same gap stays put")
     expect(drop(1218, 40) == nil && drop(1218, -2) == nil, "do not recover on another surface")
+    expect(drop(1218, from: CGPoint(x: 1170, y: -15)) == nil, "a press on another display cannot start a reorder")
     expect(drop(1218, group: "b") == nil, "an item that moved out of the pressed slot is left alone")
     expect(drop(1218, slots: row + [slot("a|other", 1480)]) == nil, "do not guess the button of a multi-item app")
     expect(drop(1218, from: CGPoint(x: 1400, y: 10), group: "com.apple.menuextra.clock") == nil,

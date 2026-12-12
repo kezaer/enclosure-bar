@@ -69,14 +69,15 @@ enum MenuBarOrder {
         let attempts: Int
         static let fast = DragProfile(interval: 0.008, startTimeout: 0.35, glideSteps: 12, dwell: 0.03, attempts: 8)
         static let careful = DragProfile(interval: 0.012, startTimeout: 0.8, glideSteps: 16, dwell: 0.1, attempts: 4)
-        static let recovery = DragProfile(interval: 0.008, startTimeout: 0.23, glideSteps: 9, dwell: 0.025, attempts: 5)
+        static let recovery = DragProfile(interval: 0.006, startTimeout: 0.23, glideSteps: 6, dwell: 0.022, attempts: 5)
     }
 
     /// MenuBarAgent's overlay-level windows on screen. A Command-drag shows the
     /// dragged item in one of its own, which closes when the drag ends. Other
     /// MenuBarAgent windows come and go as the bar changes.
     static func agentWindows(_ pid: pid_t) -> Set<Int> {
-        Set(overlays(pid)?.keys.map { $0 } ?? [])
+        guard let frames = overlays(pid) else { return [] }
+        return Set(frames.keys)
     }
 
     static func overlays(_ pid: pid_t) -> [Int: CGRect]? {
@@ -109,8 +110,9 @@ enum MenuBarOrder {
         }
         func interrupted() -> Bool {
             guard let input, !input.unchanged else { return false }
-            if !input.newClick, let point = CGEvent(source: nil)?.location {
-                Mouse.post(.leftMouseUp, at: point, flags: .maskCommand, number: number)
+            // Balance our synthetic press without releasing a newer physical one.
+            if !input.newLeftClick {
+                Mouse.post(.leftMouseUp, at: CGEvent(source: nil)?.location ?? start, flags: .maskCommand, number: number)
             }
             return true
         }
@@ -139,7 +141,11 @@ enum MenuBarOrder {
             x = from + (end.x - from) * CGFloat(step) / CGFloat(profile.glideSteps)
             post(.leftMouseDragged, x)
             Thread.sleep(forTimeInterval: profile.interval)
-            if started && !dragWindowOpen() { post(.leftMouseUp, x); return .ended }
+            if started && !dragWindowOpen() {
+                if interrupted() { return .interrupted }
+                post(.leftMouseUp, x)
+                return .ended
+            }
         }
         let hold = ProcessInfo.processInfo.systemUptime + profile.dwell
         repeat {
@@ -178,13 +184,18 @@ enum MenuBarOrder {
               let pointer = CGEvent(source: nil), hypot(pointer.location.x - point.x, pointer.location.y - point.y) < 5,
               CGPreflightPostEventAccess() else { return false }
         var began = false
-        let display = CGMainDisplayID()
+        var display = CGMainDisplayID(), count: UInt32 = 0
+        guard CGGetDisplaysWithPoint(start, 1, &display, &count) == .success, count == 1 else { return false }
         defer {
             if began {
                 // Only restore a pointer we still control. Never pull it back
                 // over a new click or a person's subsequent mouse movement.
                 if !input.pointerMoved && !input.newClick {
-                    Mouse.post(.mouseMoved, at: pointer.location, flags: pointer.flags)
+                    var flags = pointer.flags
+                    if !CGEventSource.keyState(.hidSystemState, key: 55) && !CGEventSource.keyState(.hidSystemState, key: 54) {
+                        flags.remove(.maskCommand)
+                    }
+                    Mouse.post(.mouseMoved, at: pointer.location, flags: flags)
                 }
                 CGDisplayShowCursor(display)
                 Inventory.invalidate()
@@ -195,10 +206,15 @@ enum MenuBarOrder {
             guard !a.isEmpty, !b.isEmpty, abs(a.midY - b.midY) < 5 else { return false }
             return drop.after ? a.midX > b.midX : a.midX < b.midX
         }
+        func stillInPlace(_ slot: BarSlot) -> Bool {
+            let current = AX.frame(slot.item.element)
+            return !current.isEmpty && abs(current.midX - slot.rect.midX) <= 2 &&
+                abs(current.midY - slot.rect.midY) <= 2 && isReachable(slot)
+        }
         for _ in 0..<profile.attempts {
-            guard input.unchanged, !CGEventSource.buttonState(.combinedSessionState, button: .left),
+            guard input.unchanged, !agent.isTerminated, !CGEventSource.buttonState(.combinedSessionState, button: .left),
                   !CGEventSource.buttonState(.combinedSessionState, button: .right),
-                  isReachable(source), isReachable(neighbor), input.unchanged,
+                  stillInPlace(source), stillInPlace(neighbor), input.unchanged,
                   ProcessInfo.processInfo.systemUptime < deadline else { break }
             if !began {
                 guard CGDisplayHideCursor(display) == .success else { return false }
@@ -207,7 +223,7 @@ enum MenuBarOrder {
             let result = dragAttempt(from: start, to: end, profile: profile, agent: agent.processIdentifier, input: input)
             Diagnostics.log("Reorder recovery \(source.id): \(result.rawValue)")
             if result == .interrupted { return false }
-            let settle = ProcessInfo.processInfo.systemUptime + (result == .ended ? 0.035 : 0.16)
+            let settle = ProcessInfo.processInfo.systemUptime + (result == .ended ? 0.025 : 0.16)
             repeat {
                 if placed() { return true }
                 if !input.unchanged { return false }

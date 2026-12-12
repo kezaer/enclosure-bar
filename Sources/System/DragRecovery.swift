@@ -12,9 +12,11 @@ struct DragWindowWatch {
                          time: TimeInterval, held: Bool) -> Result {
         guard held else { return .tracking }
         guard let first else {
+            // The first frame is centered on the drag recognizer's initial
+            // movement, which can be several samples beyond the actual press.
             let candidates = windows.filter { _, r in
                 abs(r.maxY - bar.maxY) <= 6 && r.height >= bar.height &&
-                r.width < bar.width / 2 && abs(r.midX - press.x) <= 8
+                r.width < bar.width / 2 && abs(r.midX - press.x) <= min(r.width / 2, 48)
             }
             if let w = candidates.first, candidates.count == 1 {
                 first = (w.key, CGPoint(x: w.value.midX, y: w.value.midY), time)
@@ -43,7 +45,7 @@ struct DragWindowWatch {
             switch watch.sample(windows, press: press, bar: bar, time: ProcessInfo.processInfo.systemUptime, held: held) {
             case .tracking: return false
             case .interrupted: return true
-            case .waiting: try? await Task.sleep(for: .milliseconds(12))
+            case .waiting: try? await Task.sleep(for: .milliseconds(8))
             }
         }
         return false
@@ -56,13 +58,14 @@ struct ReorderDrop {
     let after: Bool
 
     static func resolve(_ slots: [BarSlot], group: String, press: CGPoint, drop: CGPoint, bar: CGRect) -> ReorderDrop? {
-        guard bar.contains(drop), abs(press.x - drop.x) >= 8 else { return nil }
+        guard bar.contains(press), bar.contains(drop), abs(press.x - drop.x) >= 8 else { return nil }
         let row = slots.filter { bar.contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) && $0.rect.width > 3 }
         guard let source = row.filter({ String($0.id.prefix { $0 != "|" }) == group }).only,
               source.rect.minX <= press.x, press.x < source.rect.maxX,
               !SettingsItem.pinnedGroups.contains(group) else { return nil }
         let movable = row.prefix { !SettingsItem.pinnedGroups.contains($0.id) }
-        guard let first = movable.first, let last = movable.last,
+        guard movable.contains(where: { $0.id == source.id }),
+              let first = movable.first, let last = movable.last,
               drop.x >= first.rect.minX - 32, drop.x <= last.rect.maxX + 32 else { return nil }
         // Only move past neighbors whose centers the pointer actually crossed.
         let after = drop.x > source.rect.midX
@@ -98,18 +101,18 @@ final class DragRecovery {
 
     func move(_ point: CGPoint) {
         latest = point
-        guard keysUnchanged else { cancel(); return }
+        guard keysUnchanged, bar.contains(point) else { cancel(); return }
         if layout != nil { updateMarker(); return }
         guard task == nil, abs(point.x - press.x) >= 1 else { return }
         task = Task { [weak self, press, bar] in
             guard await DragWindowWatch.interrupted(press: press, bar: bar), !Task.isCancelled else { return }
+            Diagnostics.log("Native menu bar drag ended while still pressed")
             let slots = await Task.detached(priority: .userInitiated) {
                 (try? MenuBarOrder.layouts().flatMap { $0 }) ?? []
             }.value
             guard let self, !Task.isCancelled, keysUnchanged,
                   CGEventSource.buttonState(.combinedSessionState, button: .left) else { return }
             layout = slots
-            Diagnostics.log("Native menu bar drag ended while still pressed")
             updateMarker()
         }
     }
@@ -160,10 +163,12 @@ final class ReorderInput {
     private var presses: UInt32 = 0
 
     func expectPress() { presses += 1 }
-    var newClick: Bool { Self.count(.leftMouseDown) &- clicks > presses }
+    var newLeftClick: Bool { Self.count(.leftMouseDown) &- clicks > presses }
+    var newClick: Bool {
+        newLeftClick || Self.count(.rightMouseDown) != right || Self.count(.otherMouseDown) != other
+    }
     var pointerMoved: Bool { Self.count(.mouseMoved) != moved }
     var unchanged: Bool {
-        !pointerMoved && !newClick && Self.count(.keyDown) == keys && Self.count(.rightMouseDown) == right &&
-        Self.count(.otherMouseDown) == other && Self.count(.scrollWheel) == scroll
+        !pointerMoved && !newClick && Self.count(.keyDown) == keys && Self.count(.scrollWheel) == scroll
     }
 }

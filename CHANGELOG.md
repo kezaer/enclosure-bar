@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.18
+
+- Fixed a case where a menu bar icon snapped back during a sideways Command-drag, especially at the left edge. If a line appears, keep dragging and release at the position you want. Enclosure Bar will try to finish the move there.
+
 ## 1.3.17
 
 - Command-drag an icon sideways to rearrange the menu bar. Enclosure Bar stays closed until you drag down out of the bar.
