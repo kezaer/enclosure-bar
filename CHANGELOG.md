@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.20
+
+- Fixed a startup crash when System Settings refreshes its Menu Bar pane during an update. Enclosure Bar also looks up a switch again if macOS replaces it while restoring your saved layout.
+
 ## 1.3.19
 
 - Wide menu bar items like Pacemark are easier to move by one slot. Command-drag from the middle by about the width of the neighboring icon and release when the vertical line appears.

@@ -136,7 +136,15 @@ final class Enclosure {
         }
         for group in store.state.groups where group.hiding != .allowList {
             if settingsError != nil && group.hiding == .systemSwitch { continue }
-            try await hide(group, in: index)
+            do {
+                try await hide(group, in: index)
+            } catch is MenuSettings.SwitchUnavailable {
+                // System Settings can replace its controls during launch.
+                // Re-read once on a failed value lookup before pressing.
+                // Never repeat an unconfirmed press.
+                index = try await MenuSettings.load()
+                try await hide(group, in: index)
+            }
         }
         if let settingsError { throw settingsError }
     }

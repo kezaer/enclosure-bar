@@ -179,6 +179,22 @@ func relocationTests() {
     expect(!check(URL(fileURLWithPath: "/ApplicationsOld/EnclosureBar.app")), "a lookalike prefix does not")
 }
 
+func menuSettingsLookupTests() {
+    let windows = [AX.system, AX.system, AX.system]
+    var visits = 0
+    let pane = MenuSettings.firstMatch(in: windows) { _ -> String? in
+        visits += 1
+        return visits == 2 ? "Menu Bar" : nil
+    }
+    expect(pane == "Menu Bar" && visits == 2, "a changing pane must be read only once and stop at the first match")
+    visits = 0
+    let missing = MenuSettings.firstMatch(in: windows) { _ -> String? in
+        visits += 1
+        return nil
+    }
+    expect(missing == nil && visits == windows.count, "no match visits each window exactly once")
+}
+
 func inventoryTests() {
     let bar = CGRect(x: 0, y: 0, width: 1710, height: 38)
     expect(Inventory.isPlaced(CGRect(x: 1175, y: 7, width: 34, height: 24), in: bar), "a laid-out item is placed")
@@ -452,6 +468,7 @@ livePillRenderTests()
 savedStateTests()
 permissionsTests()
 diagnosticsLogTests()
+menuSettingsLookupTests()
 inventoryTests()
 matchingTests()
 relocationTests()

@@ -43,6 +43,16 @@ enum MenuSettings {
         return AX.children(AXUIElementCreateApplication(app.processIdentifier), "AXWindows")
     }
 
+    /// A lazy compactMap followed by first can run the successful lookup
+    /// twice and force-unwrap the second result. A live pane can disappear
+    /// between those reads. Keep the first result as soon as we get it.
+    static func firstMatch<Value>(in elements: [AXUIElement], _ lookup: (AXUIElement) -> Value?) -> Value? {
+        for element in elements {
+            if let match = lookup(element) { return match }
+        }
+        return nil
+    }
+
     private static func read() -> SettingIndex? {
         func visit(_ element: AXUIElement, depth: Int) -> SettingIndex? {
             guard depth < 10 else { return nil }
@@ -76,7 +86,7 @@ enum MenuSettings {
             }
             return nil
         }
-        return windows.lazy.compactMap { visit($0, depth: 0) }.first
+        return firstMatch(in: windows) { visit($0, depth: 0) }
     }
 
     /// What System Settings showed when the Menu Bar pane couldn't be found,
@@ -113,9 +123,9 @@ enum MenuSettings {
         func button(in element: AXUIElement, depth: Int) -> AXUIElement? {
             guard depth < 12 else { return nil }
             if AX.string(element, "AXIdentifier") == "com.apple.settings.controlCenter", AX.role(element) == "AXButton" { return element }
-            return AX.children(element).lazy.compactMap { button(in: $0, depth: depth + 1) }.first
+            return firstMatch(in: AX.children(element)) { button(in: $0, depth: depth + 1) }
         }
-        if let pane = windows.lazy.compactMap({ button(in: $0, depth: 0) }).first { AX.press(pane) }
+        if let pane = firstMatch(in: windows, { button(in: $0, depth: 0) }) { AX.press(pane) }
     }
 
     @MainActor private static var lastIndex: SettingIndex?
@@ -280,9 +290,13 @@ enum MenuSettings {
         }
     }
 
+    struct SwitchUnavailable: LocalizedError {
+        var errorDescription: String? { "A Menu Bar switch is no longer available. Try again." }
+    }
+
     static func isOn(_ box: AXUIElement) throws -> Bool {
         guard let value = AX.attribute(box, "AXValue") as? NSNumber else {
-            throw BarError("A Menu Bar switch is no longer available. Try again.")
+            throw SwitchUnavailable()
         }
         return value.boolValue
     }
