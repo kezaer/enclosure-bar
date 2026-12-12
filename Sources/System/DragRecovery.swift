@@ -9,14 +9,19 @@ struct DragWindowWatch {
     private var missing = false
 
     mutating func sample(_ windows: [Int: CGRect], press: CGPoint, bar: CGRect,
-                         time: TimeInterval, held: Bool) -> Result {
+                         time: TimeInterval, held: Bool, wideFrame: CGRect? = nil,
+                         pointer: CGPoint? = nil) -> Result {
         guard held else { return .ignore }
         guard let first else {
             // The first frame is centered on the drag recognizer's initial
             // movement, which can be several samples beyond the actual press.
             let candidates = windows.filter { _, r in
-                abs(r.maxY - bar.maxY) <= 6 && r.height >= bar.height &&
-                r.width < bar.width / 2 && abs(r.midX - press.x) <= min(r.width / 2, 48)
+                guard abs(r.maxY - bar.maxY) <= 6, r.height >= bar.height, r.width < bar.width / 2 else { return false }
+                if abs(r.midX - press.x) <= min(r.width / 2, 48) { return true }
+                // A fast swipe can already be past the initial grab. Require
+                // the widget's width and the pointer on the original bar.
+                guard let wideFrame, let pointer, bar.contains(pointer) else { return false }
+                return abs(r.width - wideFrame.width) <= 4 && abs(r.midX - pointer.x) <= 24
             }
             if let w = candidates.first, candidates.count == 1 {
                 first = (w.key, CGPoint(x: w.value.midX, y: w.value.midY), time)
@@ -25,24 +30,27 @@ struct DragWindowWatch {
         }
         // A stationary window that lingers is inconclusive. Only a window
         // that actually moved can qualify for a short wide-item drop.
-        guard time - first.time < 0.16 else { return .ignore }
         if let r = windows[first.id] {
             missing = false
-            return hypot(r.midX - first.center.x, r.midY - first.center.y) > 3 ? .moving(first.id) : .waiting
+            if hypot(r.midX - first.center.x, r.midY - first.center.y) > 3 { return .moving(first.id) }
+            return time - first.time < 0.16 ? .waiting : .ignore
         }
         if missing { return .interrupted }
+        guard time - first.time < 0.16 else { return .ignore }
         missing = true
         return .waiting
     }
 
-    static func observe(press: CGPoint, bar: CGRect) async -> Result {
+    static func observe(press: CGPoint, bar: CGRect, wideFrame: CGRect?) async -> Result {
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first else { return .ignore }
         var watch = DragWindowWatch()
         let start = ProcessInfo.processInfo.systemUptime
         while !Task.isCancelled && ProcessInfo.processInfo.systemUptime - start < 0.42 {
             let held = CGEventSource.buttonState(.combinedSessionState, button: .left)
             guard held, let windows = MenuBarOrder.overlays(agent.processIdentifier) else { return .ignore }
-            let result = watch.sample(windows, press: press, bar: bar, time: ProcessInfo.processInfo.systemUptime, held: held)
+            let result = watch.sample(windows, press: press, bar: bar, time: ProcessInfo.processInfo.systemUptime,
+                                      held: held, wideFrame: wideFrame,
+                                      pointer: wideFrame == nil ? nil : CGEvent(source: nil)?.location)
             if result != .waiting { return result }
             try? await Task.sleep(for: .milliseconds(8))
         }
@@ -58,6 +66,26 @@ struct ReorderDrop {
 
     static func isWide(_ frame: CGRect) -> Bool {
         frame.width >= max(96, 2.5 * frame.height)
+    }
+
+    /// Sliding the adjacent small button the other way gives the same order.
+    /// Only use this for two contiguous, single-button third-party apps. AX
+    /// button frames can overlap by two points at a shared boundary.
+    var canSwapNeighbor: Bool {
+        let a = source.rect, b = neighbor.rect
+        let gap = after ? b.minX - a.maxX : a.minX - b.maxX
+        guard Self.isWide(a), b.width >= 20, b.width <= a.width / 2,
+              abs(gap) <= 3, abs(a.midY - b.midY) <= 3, source.id != neighbor.id else { return false }
+        return [source.id, neighbor.id].allSatisfy {
+            !$0.hasPrefix("com.apple.") && !$0.contains("|") && !$0.contains("/") &&
+                $0 != (Bundle.main.bundleIdentifier ?? "io.github.kezaer.enclosure-bar")
+        }
+    }
+
+    func swapPath() -> (start: CGPoint, end: CGPoint) {
+        let a = source.rect, b = neighbor.rect
+        return (CGPoint(x: b.midX, y: b.midY),
+                CGPoint(x: after ? a.minX + b.width / 2 : a.maxX - b.width / 2, y: b.midY))
     }
 
     /// MenuBarAgent centers the floating item under the pointer. Picking a
@@ -92,8 +120,6 @@ struct ReorderDrop {
                             : movable.first { drop.x < $0.rect.midX && $0.rect.midX < source.rect.midX }
         let neighbor: BarSlot
         if let crossed {
-            // A normal native drag across a neighbor always owns the drop.
-            guard nativeWindow == nil else { return nil }
             neighbor = crossed
         } else {
             // A 167 pt widget shifts only 46 pt when swapped with a 46 pt
@@ -107,7 +133,9 @@ struct ReorderDrop {
             let direction: CGFloat = after ? 1 : -1
             guard distance > 0, distance <= source.rect.width / 2,
                   (drop.x - press.x) * direction >= max(28, distance * 0.8),
-                  abs(drop.x - source.rect.midX) >= distance / 2 else { return nil }
+                  (drop.x - source.rect.midX) * direction >= distance / 2 ||
+                    ((drop.x - press.x) * direction >= distance - 2 && abs(drop.x - source.rect.midX) >= distance / 4)
+            else { return nil }
             // Coming back from a longer drag is a cancellation, not a shortcut.
             if let visited {
                 if index > movable.startIndex, visited.lowerBound <= movable[index - 1].rect.midX { return nil }
@@ -116,7 +144,19 @@ struct ReorderDrop {
             neighbor = movable[next]
         }
         guard row.filter({ $0.id == neighbor.id }).count == 1 else { return nil }
-        return ReorderDrop(source: source, neighbor: neighbor, after: after, nativeWindow: nativeWindow)
+        let target = ReorderDrop(source: source, neighbor: neighbor, after: after, nativeWindow: nativeWindow)
+        if nativeWindow != nil, crossed != nil {
+            // Keep marking an adjacent wide swap across the midpoint. If
+            // macOS completes it, the post-release order check does nothing.
+            guard target.canSwapNeighbor, neighbor.rect.minX - 3 <= drop.x, drop.x <= neighbor.rect.maxX + 3,
+                  let index = movable.firstIndex(where: { $0.id == neighbor.id }) else { return nil }
+            if let visited, let sourceIndex = movable.firstIndex(where: { $0.id == source.id }) {
+                let first = min(index, sourceIndex), last = max(index, sourceIndex)
+                if first > movable.startIndex, visited.lowerBound <= movable[first - 1].rect.midX { return nil }
+                if last + 1 < movable.endIndex, visited.upperBound >= movable[last + 1].rect.midX { return nil }
+            }
+        }
+        return target
     }
 }
 
@@ -165,8 +205,8 @@ final class DragRecovery {
         visited = min(visited.lowerBound, point.x)...max(visited.upperBound, point.x)
         if layout != nil { updateMarker(); return }
         guard task == nil, abs(point.x - press.x) >= 1 else { return }
-        task = Task { [weak self, press, bar, initialLayout] in
-            let result = await DragWindowWatch.observe(press: press, bar: bar)
+        task = Task { [weak self, press, bar, initialLayout, frame] in
+            let result = await DragWindowWatch.observe(press: press, bar: bar, wideFrame: initialLayout == nil ? nil : frame)
             guard !Task.isCancelled else { return }
             switch result {
             case .moving(let id) where initialLayout != nil: self?.nativeWindow = id

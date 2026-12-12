@@ -148,6 +148,20 @@ func interruptedDragTests() {
     _ = sample([54: window.offsetBy(dx: 18, dy: 0)], 0.02)
     _ = sample([:], 0.06)
     expect(sample([:], 0.08) == .interrupted, "a quick start can put the first frame past the press")
+    watch = started
+    expect(sample([:], 0.215) == .waiting && sample([:], 0.23) == .interrupted,
+           "the disappearance must start within 160 ms, the confirmation can come later")
+    watch = DragWindowWatch()
+    let widget = CGRect(x: 1086, y: 4, width: 168, height: 32)
+    let fast = CGRect(x: 1159, y: -41, width: 168, height: 80)
+    _ = watch.sample([24: fast], press: press, bar: bar, time: 0, held: true,
+                     wideFrame: widget, pointer: CGPoint(x: 1250, y: 19))
+    expect(sample([24: fast.offsetBy(dx: 7, dy: 0)], 0.03) == .moving(24), "fast wide drag follows the pointer")
+    watch = DragWindowWatch()
+    _ = watch.sample([24: fast], press: press, bar: bar, time: 0, held: true,
+                     wideFrame: widget, pointer: CGPoint(x: 1300, y: 19))
+    _ = sample([:], 0.03)
+    expect(sample([:], 0.05) == .waiting, "a distant window with matching width is not evidence")
 
     func slot(_ id: String, _ x: CGFloat, width: CGFloat = 40) -> BarSlot {
         let item = Item(element: AX.system, itemID: id, label: id)
@@ -190,7 +204,24 @@ func interruptedDragTests() {
     expect(swap(1279, native: nil)?.neighbor.id == "left", "the same short drop after an interruption")
     expect(swap(1300) == nil && swap(1370) == nil, "ignore small movements relative to each slot")
     expect(swap(1320, start: 1390) == nil && swap(1279, start: 1260) == nil, "do not swap back toward the center")
-    expect(swap(1214) == nil && swap(1445) == nil, "normal native reorders need no follow-up")
+    expect(swap(1214)?.nativeWindow == 42 && swap(1445)?.nativeWindow == 42,
+           "keep checking a marked swap until macOS has placed the item")
+    expect(swap(1445, visited: 1200...1445) == nil && swap(1180) == nil, "do not take over a longer native drag")
+    let rightSwap = swap(1418.5, start: 1340)
+    expect(rightSwap?.canSwapNeighbor == true && rightSwap?.swapPath().start.x == 1440.5 &&
+           rightSwap?.swapPath().end.x == 1273.5, "the small neighbor can move left instead of lifting Pacemark again")
+    let leftSwap = swap(1214, start: 1280, native: nil)
+    expect(leftSwap?.canSwapNeighbor == true && leftSwap?.swapPath().start.x == 1218.5 &&
+           leftSwap?.swapPath().end.x == 1385.5, "swap the narrow button to the right")
+    expect(swap(1356, start: 1292)?.neighbor.id == "right", "one slot from an off-center grab")
+    expect(swap(1330, start: 1266) == nil, "a return to center cancels an off-center grab")
+    func reversible(_ neighbor: BarSlot) -> Bool {
+        ReorderDrop(source: wide[1], neighbor: neighbor, after: true, nativeWindow: nil).canSwapNeighbor
+    }
+    expect(!reversible(slot("com.apple.menuextra.battery", 1408.5)) && !reversible(slot("other|button", 1408.5)) &&
+           !reversible(slot("other/key", 1408.5)), "never substitute system or multi-button items")
+    expect(!reversible(slot("other", 1428)) && !reversible(slot("other", 1408.5, width: 16)) &&
+           !reversible(slot("other", 1408.5, width: 100)), "never reverse across a gap, spacer or another wide item")
     expect(swap(1214, native: nil)?.neighbor.id == "left", "an interrupted long drag still crosses the neighbor")
     expect(swap(1279, visited: 1200...1325) == nil && swap(1389, visited: 1325...1450) == nil,
            "returning after crossing a neighbor cancels the shortcut")

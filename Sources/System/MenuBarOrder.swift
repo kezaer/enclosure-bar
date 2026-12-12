@@ -175,7 +175,8 @@ enum MenuBarOrder {
 
     private static func recover(_ drop: ReorderDrop, releasedAt point: CGPoint, input: ReorderInput) -> Bool {
         let source = drop.source, neighbor = drop.neighbor
-        let (start, end) = drop.path(releasedAt: point)
+        let direct = drop.path(releasedAt: point)
+        let swap = drop.canSwapNeighbor ? drop.swapPath() : nil
         let profile = DragProfile.recovery
         let deadline = ProcessInfo.processInfo.systemUptime + 1.1
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first,
@@ -183,7 +184,9 @@ enum MenuBarOrder {
               CGPreflightPostEventAccess() else { return false }
         var began = false
         var display = CGMainDisplayID(), count: UInt32 = 0
-        guard CGGetDisplaysWithPoint(start, 1, &display, &count) == .success, count == 1 else { return false }
+        guard CGGetDisplaysWithPoint(direct.start, 1, &display, &count) == .success, count == 1 else { return false }
+        let bounds = CGDisplayBounds(display)
+        guard bounds.contains(direct.end), swap.map({ bounds.contains($0.start) && bounds.contains($0.end) }) ?? true else { return false }
         defer {
             if began {
                 // Only restore a pointer we still control. Never pull it back
@@ -206,10 +209,12 @@ enum MenuBarOrder {
         }
         func stillInPlace(_ slot: BarSlot) -> Bool {
             let current = AX.frame(slot.item.element)
-            return !current.isEmpty && abs(current.midX - slot.rect.midX) <= 2 &&
+            return !current.isEmpty && abs(current.width - slot.rect.width) <= 2 && abs(current.midX - slot.rect.midX) <= 2 &&
                 abs(current.midY - slot.rect.midY) <= 2 && isReachable(slot)
         }
-        func canPress() -> Bool {
+        func canPress(_ start: CGPoint) -> Bool {
+            // Both centers have just been hit-tested by stillInPlace.
+            if start == swap?.start { return true }
             if start.x == source.rect.midX { return true }
             guard let hit = AX.hitTest(start), AX.pid(hit) == AX.pid(source.item.element),
                   AX.buttonRoles.contains(AX.role(hit)) else { return false }
@@ -230,17 +235,21 @@ enum MenuBarOrder {
             Thread.sleep(forTimeInterval: 0.035)
             if placed() { return true }
         }
-        for _ in 0..<profile.attempts {
+        for attempt in 0..<profile.attempts {
+            // Don't keep picking up the wide widget at the same edge if
+            // WindowServer refuses the drag. Alternate equivalent moves.
+            let alternate = attempt.isMultiple(of: 2) ? swap : nil
+            let (start, end) = alternate ?? direct
             guard input.unchanged, !agent.isTerminated, !CGEventSource.buttonState(.combinedSessionState, button: .left),
                   !CGEventSource.buttonState(.combinedSessionState, button: .right),
-                  stillInPlace(source), stillInPlace(neighbor), canPress(), input.unchanged,
+                  stillInPlace(source), stillInPlace(neighbor), canPress(start), input.unchanged,
                   ProcessInfo.processInfo.systemUptime < deadline else { break }
             if !began {
                 guard CGDisplayHideCursor(display) == .success else { return false }
                 began = true
             }
             let result = dragAttempt(from: start, to: end, profile: profile, agent: agent.processIdentifier, input: input)
-            Diagnostics.log("Reorder recovery \(source.id): \(result.rawValue)")
+            Diagnostics.log("Reorder recovery \(source.id) via \(alternate == nil ? source.id : neighbor.id): \(result.rawValue)")
             if result == .interrupted { return false }
             let settle = ProcessInfo.processInfo.systemUptime + (result == .ended ? 0.025 : 0.16)
             repeat {
