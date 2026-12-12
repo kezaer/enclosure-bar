@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.21
+
+- Improved sideways Command-drags of wide items like Pacemark, including when you grab them off center. If macOS leaves the item in place, Enclosure Bar can finish a one-slot swap by sliding the smaller app icon across.
+
 ## 1.3.20
 
 - Fixed a startup crash when System Settings refreshes its Menu Bar pane during an update. Enclosure Bar also looks up a switch again if macOS replaces it while restoring your saved layout.

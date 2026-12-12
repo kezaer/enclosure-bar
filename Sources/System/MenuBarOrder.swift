@@ -93,6 +93,14 @@ enum MenuBarOrder {
         return frames
     }
 
+    /// Once identified, follow the exact floating window. Enumerating every
+    /// window between drag events makes the glide stutter under load.
+    private static func onScreen(_ id: Int, agent: pid_t) -> Bool? {
+        guard let list = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(id)) as? [[String: Any]] else { return nil }
+        guard let info = list.first, info[kCGWindowOwnerPID as String] as? pid_t == agent else { return false }
+        return info[kCGWindowIsOnscreen as String] as? Bool ?? false
+    }
+
     private enum DragOutcome: String { case dropped, ended = "ended early", unseen = "no drag window", stayed = "dropped in place", interrupted }
 
     /// One press, glide and release. On macOS 27.2.1 MenuBarAgent completes a
@@ -117,18 +125,26 @@ enum MenuBarOrder {
             return true
         }
         let before = agent.map(agentWindows) ?? []
-        func dragWindowOpen() -> Bool { agent.map { !agentWindows($0).subtracting(before).isEmpty } ?? false }
+        var floating: Int?
+        func dragWindowOpen() -> Bool {
+            guard let agent else { return false }
+            if let floating, let visible = onScreen(floating, agent: agent) { return visible }
+            let opened = agentWindows(agent).subtracting(before)
+            if input != nil, opened.count == 1 { floating = opened.first }
+            return !opened.isEmpty
+        }
         let began = ProcessInfo.processInfo.systemUptime
         if let input {
             guard input.unchanged else { return .interrupted }
             input.expectPress()
         }
         post(.leftMouseDown, start.x)
-        // Wiggle a few points until the drag begins.
+        // Recovery holds the initial displacement steady so the item
+        // doesn't visibly vibrate while waiting for the drag to start.
         let direction: CGFloat = end.x < start.x ? -1 : 1
         var nudge: CGFloat = 2, started = false
         while ProcessInfo.processInfo.systemUptime - began < profile.startTimeout {
-            nudge = nudge == 2 ? 4 : 2
+            nudge = input != nil || nudge == 2 ? 4 : 2
             if interrupted() { return .interrupted }
             post(.leftMouseDragged, start.x + direction * nudge)
             Thread.sleep(forTimeInterval: profile.interval)
@@ -156,6 +172,9 @@ enum MenuBarOrder {
         if interrupted() { return .interrupted }
         if started && !dragWindowOpen() { post(.leftMouseUp, end.x); return .ended }
         post(.leftMouseUp, end.x)
+        // Recovery checks both button positions as soon as we release.
+        // Don't keep the pointer hidden for the overlay's closing animation.
+        if input != nil, started { return .dropped }
         // The drag window closes once the item has dropped into its new slot.
         let dropDeadline = ProcessInfo.processInfo.systemUptime + 0.3
         while started && dragWindowOpen() && ProcessInfo.processInfo.systemUptime < dropDeadline {
@@ -227,9 +246,9 @@ enum MenuBarOrder {
             // window close and the new order reach AX before deciding.
             let limit = ProcessInfo.processInfo.systemUptime + 0.25
             repeat {
-                guard input.unchanged, let windows = overlays(agent.processIdentifier),
+                guard input.unchanged, let visible = onScreen(id, agent: agent.processIdentifier),
                       ProcessInfo.processInfo.systemUptime < limit else { return false }
-                if windows[id] == nil { break }
+                if !visible { break }
                 Thread.sleep(forTimeInterval: 0.008)
             } while true
             Thread.sleep(forTimeInterval: 0.035)
@@ -251,12 +270,14 @@ enum MenuBarOrder {
             let result = dragAttempt(from: start, to: end, profile: profile, agent: agent.processIdentifier, input: input)
             Diagnostics.log("Reorder recovery \(source.id) via \(alternate == nil ? source.id : neighbor.id): \(result.rawValue)")
             if result == .interrupted { return false }
-            let settle = ProcessInfo.processInfo.systemUptime + (result == .ended ? 0.025 : 0.16)
+            let settle = ProcessInfo.processInfo.systemUptime + (result == .ended ? 0.012 : 0.22)
             repeat {
                 if placed() { return true }
                 if !input.unchanged { return false }
                 Thread.sleep(forTimeInterval: 0.012)
             } while ProcessInfo.processInfo.systemUptime < settle
+            // Never start a new drag through an unresolved previous one.
+            if result == .dropped, overlays(agent.processIdentifier)?.isEmpty != true { return false }
         }
         return false
     }
