@@ -24,6 +24,7 @@ Or download the disk image from the [latest release](https://github.com/kezaer/e
 - Click an item in Settings to move it between the menu bar and Enclosure Bar. Drag to reorder.
 - Drag an app out of Enclosure Bar onto the menu bar to show it there, where you drop it.
 - Hold Command and drag sideways to reorder menu bar items. Drag down out of the menu bar to open Enclosure Bar, then drop the item into it to hide it.
+- To swap a wide item like Pacemark with a smaller neighbor, grab it near the center and drag about the width of the smaller icon. Release when the vertical line marks the spot you want.
 - If the icon snaps back while you’re still dragging sideways, keep dragging. A line marks the new position. Release there to let Enclosure Bar finish the move.
 - Drag an app within Enclosure Bar to reorder it.
 - Right-click Enclosure Bar or its menu bar icon for Settings, Pause and Quit.

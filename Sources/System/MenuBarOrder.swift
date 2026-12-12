@@ -175,9 +175,7 @@ enum MenuBarOrder {
 
     private static func recover(_ drop: ReorderDrop, releasedAt point: CGPoint, input: ReorderInput) -> Bool {
         let source = drop.source, neighbor = drop.neighbor
-        let start = CGPoint(x: source.rect.midX, y: source.rect.midY)
-        let inset = min(5, neighbor.rect.width / 4)
-        let end = CGPoint(x: drop.after ? neighbor.rect.maxX - inset : neighbor.rect.minX + inset, y: start.y)
+        let (start, end) = drop.path(releasedAt: point)
         let profile = DragProfile.recovery
         let deadline = ProcessInfo.processInfo.systemUptime + 1.1
         guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first,
@@ -211,6 +209,14 @@ enum MenuBarOrder {
             return !current.isEmpty && abs(current.midX - slot.rect.midX) <= 2 &&
                 abs(current.midY - slot.rect.midY) <= 2 && isReachable(slot)
         }
+        func canPress() -> Bool {
+            if start.x == source.rect.midX { return true }
+            guard let hit = AX.hitTest(start), AX.pid(hit) == AX.pid(source.item.element),
+                  AX.buttonRoles.contains(AX.role(hit)) else { return false }
+            let actual = AX.frame(hit)
+            return actual.contains(start) && abs(actual.midX - source.rect.midX) <= 2 &&
+                abs(actual.midY - source.rect.midY) <= 2
+        }
         if let id = drop.nativeWindow {
             // A short drag can finish on its own. Let the exact floating
             // window close and the new order reach AX before deciding.
@@ -227,7 +233,7 @@ enum MenuBarOrder {
         for _ in 0..<profile.attempts {
             guard input.unchanged, !agent.isTerminated, !CGEventSource.buttonState(.combinedSessionState, button: .left),
                   !CGEventSource.buttonState(.combinedSessionState, button: .right),
-                  stillInPlace(source), stillInPlace(neighbor), input.unchanged,
+                  stillInPlace(source), stillInPlace(neighbor), canPress(), input.unchanged,
                   ProcessInfo.processInfo.systemUptime < deadline else { break }
             if !began {
                 guard CGDisplayHideCursor(display) == .success else { return false }

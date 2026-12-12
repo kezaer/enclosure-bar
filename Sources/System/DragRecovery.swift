@@ -60,6 +60,22 @@ struct ReorderDrop {
         frame.width >= max(96, 2.5 * frame.height)
     }
 
+    /// MenuBarAgent centers the floating item under the pointer. Picking a
+    /// wide item up at its old center would visibly rewind the whole drag.
+    func path(releasedAt point: CGPoint) -> (start: CGPoint, end: CGPoint) {
+        let a = source.rect, b = neighbor.rect
+        let sign: CGFloat = after ? 1 : -1
+        var start = CGPoint(x: a.midX, y: a.midY)
+        var end = CGPoint(x: b.midX + sign * (b.width / 2 - min(5, b.width / 4)), y: a.midY)
+        if Self.isWide(a) {
+            // Keep both the press and the initial four-point nudge well
+            // inside the pressed button. Cross only the requested neighbor.
+            start.x += sign * min(max(0, sign * (point.x - a.midX)), a.width / 2 - 14)
+            end.x = b.midX + sign * min(10, b.width / 4)
+        }
+        return (start, end)
+    }
+
     static func resolve(_ slots: [BarSlot], group: String, press: CGPoint, drop: CGPoint, bar: CGRect,
                         nativeWindow: Int? = nil, visited: ClosedRange<CGFloat>? = nil) -> ReorderDrop? {
         guard bar.contains(press), bar.contains(drop), abs(press.x - drop.x) >= 8 else { return nil }
@@ -74,7 +90,7 @@ struct ReorderDrop {
         let after = drop.x > source.rect.midX
         let crossed = after ? movable.last { source.rect.midX < $0.rect.midX && $0.rect.midX < drop.x }
                             : movable.first { drop.x < $0.rect.midX && $0.rect.midX < source.rect.midX }
-        let neighbor: BarSlot?
+        let neighbor: BarSlot
         if let crossed {
             // A normal native drag across a neighbor always owns the drop.
             guard nativeWindow == nil else { return nil }
@@ -99,7 +115,7 @@ struct ReorderDrop {
             }
             neighbor = movable[next]
         }
-        guard let neighbor, row.filter({ $0.id == neighbor.id }).count == 1 else { return nil }
+        guard row.filter({ $0.id == neighbor.id }).count == 1 else { return nil }
         return ReorderDrop(source: source, neighbor: neighbor, after: after, nativeWindow: nativeWindow)
     }
 }

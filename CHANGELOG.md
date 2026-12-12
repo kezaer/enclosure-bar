@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.19
+
+- Wide menu bar items like Pacemark are easier to move by one slot. Command-drag from the middle by about the width of the neighboring icon and release when the vertical line appears.
+- If macOS drops a wide item while you’re still dragging, an underline follows your pointer so you can see where you’re moving it.
+
 ## 1.3.18
 
 - Fixed a case where a menu bar icon snapped back during a sideways Command-drag, especially at the left edge. If a line appears, keep dragging and release at the position you want. Enclosure Bar will try to finish the move there.

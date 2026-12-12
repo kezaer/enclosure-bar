@@ -51,9 +51,11 @@ The running-app list is watched with KVO on `NSWorkspace.runningApplications`, n
 
 ## Reordering
 
-On macOS 27.2.1, MenuBarAgent sometimes closes the floating icon while the mouse is still down. The same failure occurs with Enclosure Bar and Magnet both quit. For a horizontal Command-drag, `DragWindowWatch` briefly samples window bounds off the main thread. It requires a stationary MenuBarAgent overlay at the press that disappears within 160 ms and stays absent for two samples. A moving or sustained window leaves the drag with macOS.
+On macOS 27.2.1, MenuBarAgent sometimes closes the floating icon while the mouse is still down. The same failure occurs with Enclosure Bar and Magnet both quit. For a horizontal Command-drag, `DragWindowWatch` briefly samples window bounds off the main thread. It recognizes an interruption when a stationary MenuBarAgent overlay at the press disappears within 160 ms and stays absent for two samples. A sustained stationary window is inconclusive.
 
 When that failure is confirmed, `DragRecovery` marks the insertion point between visible items. A downward turn into the pill cancels recovery. On release, `MenuBarOrder` checks both buttons on the original display again before each attempt. It briefly hides the pointer during the assisted move, checks the resulting order through Accessibility and stops on new input. Recovery skips ambiguous items, pinned controls, paused mode and active agent sessions.
+
+For wide items, `DragRecovery` reads the original layout at press time. Moving a 167-point item past a 46-point neighbor shifts it only 46 points. A short drag in that direction can mark the swap even when the pointer is still inside the item. Crossing a neighbor’s center ends the shortcut for that gesture. If the native window moved, Enclosure Bar waits for it to close and checks whether macOS already placed the item. If the window disappeared early, a thin underline follows the original grab point without taking a screenshot.
 
 macOS only lets apps reorder menu bar items by a Command-drag. `MenuBarOrder` synthesizes that drag and verifies the result. Each attempt is logged in memory (`Diagnostics.log`) for the Copy Diagnostics report in Settings, which also lists the displays, permissions and every MenuBarAgent window and item, for debugging Macs we can't see.
 
