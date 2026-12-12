@@ -118,3 +118,50 @@ func probeMenuBarDrags() throws {
     expect(changes.isEmpty, "dragging the Apple menu is not a status item gesture")
     print("Replayed \(slots.count * 2) native reorders and \(slots.count * 2) turns down across \(slots.count) visible status items, \(failures) failures")
 }
+
+func interruptedDragTests() {
+    let bar = CGRect(x: 0, y: 0, width: 1800, height: 39)
+    let press = CGPoint(x: 1170, y: 2)
+    let window = CGRect(x: 1134, y: -41, width: 72, height: 80)
+    var watch = DragWindowWatch()
+    func sample(_ frames: [Int: CGRect], _ time: Double, held: Bool = true) -> DragWindowWatch.Result {
+        watch.sample(frames, press: press, bar: bar, time: time, held: held)
+    }
+    expect(sample([:], 0) == .waiting, "a missing window alone cannot trigger recovery")
+    expect(sample([53: window.offsetBy(dx: 120, dy: 0)], 0.02) == .waiting, "ignore unrelated windows")
+    expect(sample([:], 0.04) == .waiting, "other windows disappearing does not arm recovery")
+    expect(sample([10: window], 0.06) == .waiting, "the native drag appears")
+    let started = watch
+    expect(sample([:], 0.11) == .waiting, "a single missed observation is inconclusive")
+    expect(sample([:], 0.13) == .interrupted, "recover a short-lived stationary window while still held")
+    watch = started
+    expect(sample([10: window.offsetBy(dx: 7, dy: 0)], 0.08) == .tracking, "a moving window is native")
+    watch = started
+    expect(sample([10: window], 0.26) == .tracking, "a sustained drag stays native")
+    watch = started
+    expect(sample([:], 0.14, held: false) == .tracking, "never retry a normal mouse-up")
+    watch = started
+    _ = sample([:], 0.08)
+    _ = sample([10: window], 0.10)
+    expect(sample([:], 0.12) == .waiting, "a reappearing window resets the missing count")
+
+    func slot(_ id: String, _ x: CGFloat, width: CGFloat = 40) -> BarSlot {
+        let item = Item(element: AX.system, itemID: id, label: id)
+        return BarSlot(id: id, item: item, rect: CGRect(x: x, y: 5, width: width, height: 29))
+    }
+    let row = [slot("a", 1150), slot("b", 1190), slot("c", 1230, width: 150), slot("com.apple.menuextra.clock", 1380)]
+    func drop(_ x: CGFloat, _ y: CGFloat = 15, from start: CGPoint = press,
+              group: String = "a", slots: [BarSlot]? = nil) -> ReorderDrop? {
+        ReorderDrop.resolve(slots ?? row, group: group, press: start, drop: CGPoint(x: x, y: y), bar: bar)
+    }
+    expect(drop(1218)?.neighbor.id == "b" && drop(1218)?.after == true, "leftmost crosses one neighbor")
+    expect(drop(1270)?.neighbor.id == "b", "a wide icon must be crossed halfway")
+    expect(drop(1390)?.neighbor.id == "c", "skip the pinned clock")
+    expect(drop(1155, from: CGPoint(x: 1300, y: 15), group: "c")?.after == false, "can move to the beginning")
+    expect(drop(1199) == nil && drop(1175) == nil, "a drop within the same gap stays put")
+    expect(drop(1218, 40) == nil && drop(1218, -2) == nil, "do not recover on another surface")
+    expect(drop(1218, group: "b") == nil, "an item that moved out of the pressed slot is left alone")
+    expect(drop(1218, slots: row + [slot("a|other", 1480)]) == nil, "do not guess the button of a multi-item app")
+    expect(drop(1218, from: CGPoint(x: 1400, y: 10), group: "com.apple.menuextra.clock") == nil,
+           "never move the clock")
+}

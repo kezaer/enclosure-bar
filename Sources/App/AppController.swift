@@ -100,6 +100,20 @@ final class AppController: NSObject, NSApplicationDelegate {
             if let self, self.pill.isVisible { self.pill.hide() }
         })
         barClicks?.onBarDrag = { [weak self] in self?.barDrag($0) }
+        barClicks?.canRecover = { [weak self] in
+            guard let self else { return false }
+            return self.quitState == .running && !self.preferences.isPaused &&
+                !self.enclosure.agentSessionActive && !self.enclosure.gate.isBusy
+        }
+        barClicks?.onInterruptedDrop = { [weak self] drop, point in
+            guard let self, self.enclosure.gate.claimIfIdle() else { return }
+            Task {
+                defer { self.enclosure.gate.release() }
+                if await MenuBarOrder.recover(drop, releasedAt: point) {
+                    self.settings?.queueAppRefresh()
+                }
+            }
+        }
         barClicks?.start()
 
         Task {

@@ -8,6 +8,9 @@ final class MenuBarClickMonitor {
     private let dismiss: () -> Void
 
     var onBarDrag: (MenuBarDrag.Change) -> Void = { _ in }
+    var canRecover: () -> Bool = { false }
+    var onInterruptedDrop: (ReorderDrop, CGPoint) -> Void = { _, _ in }
+    private var recovery: DragRecovery?
     private var barDrag = MenuBarDrag()
 
     init(open: @escaping () -> Void, dismiss: @escaping () -> Void) {
@@ -33,6 +36,8 @@ final class MenuBarClickMonitor {
         // AppKit can deliver the end of a global drag to a local window.
         switch event.type {
         case .leftMouseDown, .rightMouseDown:
+            recovery?.cancel()
+            recovery = nil
             if let change = barDrag.cancel() { onBarDrag(change) }
             if !local, event.type == .leftMouseDown, event.modifierFlags.contains(.command),
                event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()),
@@ -41,16 +46,31 @@ final class MenuBarClickMonitor {
                 downPoint = nil
                 dismiss()
                 barDrag.press(id, at: point, barBottom: bar.maxY)
+                if canRecover(), !SettingsItem.pinnedGroups.contains(id) {
+                    recovery = DragRecovery(group: id, press: point, bar: bar)
+                }
                 return
             }
         case .leftMouseDragged:
-            if let change = barDrag.move(to: point) { onBarDrag(change) }
+            if let change = barDrag.move(to: point) {
+                recovery?.cancel()
+                recovery = nil
+                onBarDrag(change)
+            } else if event.modifierFlags.contains(.command) {
+                recovery?.move(point)
+            } else {
+                recovery?.cancel()
+                recovery = nil
+            }
             return
         case .leftMouseUp:
+            let drop = recovery?.release(point)
+            recovery = nil
             if let change = barDrag.release(at: point) {
                 onBarDrag(change)
                 return
             }
+            if let drop, canRecover() { onInterruptedDrop(drop, point) }
         default: break
         }
         if event.type == .leftMouseUp {

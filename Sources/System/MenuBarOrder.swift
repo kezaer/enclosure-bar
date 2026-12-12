@@ -69,21 +69,30 @@ enum MenuBarOrder {
         let attempts: Int
         static let fast = DragProfile(interval: 0.008, startTimeout: 0.35, glideSteps: 12, dwell: 0.03, attempts: 8)
         static let careful = DragProfile(interval: 0.012, startTimeout: 0.8, glideSteps: 16, dwell: 0.1, attempts: 4)
+        static let recovery = DragProfile(interval: 0.008, startTimeout: 0.23, glideSteps: 9, dwell: 0.025, attempts: 5)
     }
 
     /// MenuBarAgent's overlay-level windows on screen. A Command-drag shows the
     /// dragged item in one of its own, which closes when the drag ends. Other
     /// MenuBarAgent windows come and go as the bar changes.
     static func agentWindows(_ pid: pid_t) -> Set<Int> {
-        let level = Int(CGWindowLevelForKey(.overlayWindow))
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        return Set(list.compactMap { info in
-            guard info[kCGWindowOwnerPID as String] as? pid_t == pid, info[kCGWindowLayer as String] as? Int == level else { return nil }
-            return info[kCGWindowNumber as String] as? Int
-        })
+        Set(overlays(pid)?.keys.map { $0 } ?? [])
     }
 
-    private enum DragOutcome: String { case dropped, ended = "ended early", unseen = "no drag window", stayed = "dropped in place" }
+    static func overlays(_ pid: pid_t) -> [Int: CGRect]? {
+        let level = Int(CGWindowLevelForKey(.overlayWindow))
+        guard let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return nil }
+        var frames = [Int: CGRect]()
+        for info in list where info[kCGWindowOwnerPID as String] as? pid_t == pid && info[kCGWindowLayer as String] as? Int == level {
+            guard let id = info[kCGWindowNumber as String] as? Int,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
+            frames[id] = rect
+        }
+        return frames
+    }
+
+    private enum DragOutcome: String { case dropped, ended = "ended early", unseen = "no drag window", stayed = "dropped in place", interrupted }
 
     /// One press, glide and release. On macOS 27.2.1 MenuBarAgent completes a
     /// Command-drag only when the mouse events carry an event number, as
@@ -92,20 +101,33 @@ enum MenuBarOrder {
     /// ends early in about half the attempts, as it does for events injected
     /// through the HID system. The drag window closing before the release
     /// shows that, so the caller can press again at once.
-    private static func dragAttempt(from start: CGPoint, to end: CGPoint, profile: DragProfile, agent: pid_t?) -> DragOutcome {
+    private static func dragAttempt(from start: CGPoint, to end: CGPoint, profile: DragProfile, agent: pid_t?,
+                                    input: ReorderInput? = nil) -> DragOutcome {
         let number = Int64(CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)) + 1
         func post(_ type: CGEventType, _ x: CGFloat) {
             Mouse.post(type, at: CGPoint(x: x, y: start.y), flags: .maskCommand, number: number)
         }
+        func interrupted() -> Bool {
+            guard let input, !input.unchanged else { return false }
+            if !input.newClick, let point = CGEvent(source: nil)?.location {
+                Mouse.post(.leftMouseUp, at: point, flags: .maskCommand, number: number)
+            }
+            return true
+        }
         let before = agent.map(agentWindows) ?? []
         func dragWindowOpen() -> Bool { agent.map { !agentWindows($0).subtracting(before).isEmpty } ?? false }
         let began = ProcessInfo.processInfo.systemUptime
+        if let input {
+            guard input.unchanged else { return .interrupted }
+            input.expectPress()
+        }
         post(.leftMouseDown, start.x)
         // Wiggle a few points until the drag begins.
         let direction: CGFloat = end.x < start.x ? -1 : 1
         var nudge: CGFloat = 2, started = false
         while ProcessInfo.processInfo.systemUptime - began < profile.startTimeout {
             nudge = nudge == 2 ? 4 : 2
+            if interrupted() { return .interrupted }
             post(.leftMouseDragged, start.x + direction * nudge)
             Thread.sleep(forTimeInterval: profile.interval)
             if dragWindowOpen() { started = true; break }
@@ -113,6 +135,7 @@ enum MenuBarOrder {
         let from = start.x + direction * nudge
         var x = from
         for step in 1...profile.glideSteps {
+            if interrupted() { return .interrupted }
             x = from + (end.x - from) * CGFloat(step) / CGFloat(profile.glideSteps)
             post(.leftMouseDragged, x)
             Thread.sleep(forTimeInterval: profile.interval)
@@ -120,9 +143,11 @@ enum MenuBarOrder {
         }
         let hold = ProcessInfo.processInfo.systemUptime + profile.dwell
         repeat {
+            if interrupted() { return .interrupted }
             post(.leftMouseDragged, end.x)
             Thread.sleep(forTimeInterval: profile.interval)
         } while ProcessInfo.processInfo.systemUptime < hold
+        if interrupted() { return .interrupted }
         if started && !dragWindowOpen() { post(.leftMouseUp, end.x); return .ended }
         post(.leftMouseUp, end.x)
         // The drag window closes once the item has dropped into its new slot.
@@ -131,6 +156,65 @@ enum MenuBarOrder {
             Thread.sleep(forTimeInterval: 0.004)
         }
         return started ? .dropped : .unseen
+    }
+
+    /// Complete only the missed move, on the original display and between
+    /// the same two buttons. Never queue a delayed replay against a new layout.
+    static func recover(_ drop: ReorderDrop, releasedAt point: CGPoint) async -> Bool {
+        let input = ReorderInput()
+        return await Task.detached(priority: .userInitiated) {
+            recover(drop, releasedAt: point, input: input)
+        }.value
+    }
+
+    private static func recover(_ drop: ReorderDrop, releasedAt point: CGPoint, input: ReorderInput) -> Bool {
+        let source = drop.source, neighbor = drop.neighbor
+        let start = CGPoint(x: source.rect.midX, y: source.rect.midY)
+        let inset = min(5, neighbor.rect.width / 4)
+        let end = CGPoint(x: drop.after ? neighbor.rect.maxX - inset : neighbor.rect.minX + inset, y: start.y)
+        let profile = DragProfile.recovery
+        let deadline = ProcessInfo.processInfo.systemUptime + 1.1
+        guard let agent = NSRunningApplication.runningApplications(withBundleIdentifier: Inventory.agentID).first,
+              let pointer = CGEvent(source: nil), hypot(pointer.location.x - point.x, pointer.location.y - point.y) < 5,
+              CGPreflightPostEventAccess() else { return false }
+        var began = false
+        let display = CGMainDisplayID()
+        defer {
+            if began {
+                // Only restore a pointer we still control. Never pull it back
+                // over a new click or a person's subsequent mouse movement.
+                if !input.pointerMoved && !input.newClick {
+                    Mouse.post(.mouseMoved, at: pointer.location, flags: pointer.flags)
+                }
+                CGDisplayShowCursor(display)
+                Inventory.invalidate()
+            }
+        }
+        func placed() -> Bool {
+            let a = AX.frame(source.item.element), b = AX.frame(neighbor.item.element)
+            guard !a.isEmpty, !b.isEmpty, abs(a.midY - b.midY) < 5 else { return false }
+            return drop.after ? a.midX > b.midX : a.midX < b.midX
+        }
+        for _ in 0..<profile.attempts {
+            guard input.unchanged, !CGEventSource.buttonState(.combinedSessionState, button: .left),
+                  !CGEventSource.buttonState(.combinedSessionState, button: .right),
+                  isReachable(source), isReachable(neighbor), input.unchanged,
+                  ProcessInfo.processInfo.systemUptime < deadline else { break }
+            if !began {
+                guard CGDisplayHideCursor(display) == .success else { return false }
+                began = true
+            }
+            let result = dragAttempt(from: start, to: end, profile: profile, agent: agent.processIdentifier, input: input)
+            Diagnostics.log("Reorder recovery \(source.id): \(result.rawValue)")
+            if result == .interrupted { return false }
+            let settle = ProcessInfo.processInfo.systemUptime + (result == .ended ? 0.035 : 0.16)
+            repeat {
+                if placed() { return true }
+                if !input.unchanged { return false }
+                Thread.sleep(forTimeInterval: 0.012)
+            } while ProcessInfo.processInfo.systemUptime < settle
+        }
+        return false
     }
 
     private static func drag(_ source: BarSlot, beside anchor: BarSlot, after: Bool, retry: Bool) -> Bool {

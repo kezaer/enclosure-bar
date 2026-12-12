@@ -28,13 +28,7 @@ final class PillDrag {
         ghost.contentView = background
         ghost.alphaValue = 0.85
 
-        marker = Self.panel(NSRect(x: 0, y: 0, width: 3, height: 18))
-        let line = NSView(frame: marker.contentView!.bounds)
-        line.wantsLayer = true
-        line.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
-        line.layer?.cornerRadius = 1.5
-        line.autoresizingMask = [.width, .height]
-        marker.contentView = line
+        marker = Self.makeMarker()
 
         loading = Task { [weak self] in
             let layouts = await Task.detached(priority: .userInitiated) { (try? MenuBarOrder.layouts()) ?? [] }.value
@@ -42,6 +36,17 @@ final class PillDrag {
             self.layouts = layouts
             self.move(to: self.pointer, toBar: self.allowsBar)
         }
+    }
+
+    static func makeMarker() -> NSPanel {
+        let marker = Self.panel(NSRect(x: 0, y: 0, width: 3, height: 18))
+        let line = NSView(frame: marker.contentView!.bounds)
+        line.wantsLayer = true
+        line.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        line.layer?.cornerRadius = 1.5
+        line.autoresizingMask = [.width, .height]
+        marker.contentView = line
+        return marker
     }
 
     private static func panel(_ frame: NSRect) -> NSPanel {

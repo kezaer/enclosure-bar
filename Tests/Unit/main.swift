@@ -435,6 +435,7 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--probe-live-i
 agentInstallerTests()
 updateCLITests()
 menuBarDragTests()
+interruptedDragTests()
 await agentTests()
 settleTests()
 await settingsTests()
