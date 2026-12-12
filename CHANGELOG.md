@@ -3,6 +3,7 @@
 ## 1.3.26
 
 - Drag an icon from the Enclosure Bar row in Settings directly onto the macOS menu bar. Release at the insertion line to place it. Settings stays open and updates both rows.
+- Closed apps keep their place in Enclosure Bar when you edit other icons in Settings.
 
 ## 1.3.25
 

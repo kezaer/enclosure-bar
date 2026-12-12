@@ -385,10 +385,7 @@ final class Enclosure {
             }
         }
 
-        let rank = choice.hiddenGroups.enumerated().reduce(into: [String: Int]()) { ranks, entry in
-            if ranks[entry.element] == nil { ranks[entry.element] = entry.offset }
-        }
-        let ordered = store.state.groups.sorted { rank[$0.id, default: .max] < rank[$1.id, default: .max] }
+        let ordered = choice.orderedGroups(store.state.groups)
         if store.state.groups.map(\.id) != ordered.map(\.id) { store.state.groups = ordered }
 
         let restored = selected.subtracting(wanted)

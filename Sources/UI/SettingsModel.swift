@@ -57,6 +57,15 @@ struct SettingsChoice {
     /// A quick release from a cached row can beat the first live layout.
     var unresolvedBarPoint: CGPoint? = nil
 
+    /// Settings omits closed apps. Reorder only the slots represented in
+    /// the hidden row so an unrelated edit cannot push closed apps to the end.
+    func orderedGroups(_ saved: [Group]) -> [Group] {
+        let rank = Dictionary(hiddenGroups.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        var listed = saved.filter { rank[$0.id] != nil }
+            .sorted { rank[$0.id, default: .max] < rank[$1.id, default: .max] }.makeIterator()
+        return saved.map { rank[$0.id] == nil ? $0 : listed.next() ?? $0 }
+    }
+
     @MainActor func resolved(in slots: [BarSlot]) throws -> SettingsChoice {
         guard let point = unresolvedBarPoint else { return self }
         var peers = shown.filter { !moved.contains($0) }

@@ -54,6 +54,15 @@ func settingsDropTests() async {
            "a drop before the preview loads uses the release point once the layout arrives")
     expect((try? edit.resolved(in: [])) == nil, "a vanished display cannot silently append the group")
 
+    let saved = ["a", "closed", "b", "other", "also-closed"].map {
+        Group(id: $0, name: $0, settingsNames: [], glyphs: [])
+    }
+    let same = SettingsChoice(hiddenGroups: ["a", "b", "other"], shown: [], moved: [])
+    expect(same.orderedGroups(saved) == saved, "showing an unrelated tile leaves closed apps in place")
+    let reorder = SettingsChoice(hiddenGroups: ["b", "other", "a"], shown: [], moved: [])
+    expect(reorder.orderedGroups(saved).map(\.id) == ["b", "closed", "other", "a", "also-closed"],
+           "reorder only the listed slots while preserving every hidden group")
+
     let locked = model([item("hidden", lockReason: "Locked"), item("a")], hidden: ["hidden"])
     locked.dropOnBar("hidden", at: point, gap: gap)
     expect(locked.pending == 0 && locked.hidden == ["hidden"], "lock rules also apply to an external drop")
