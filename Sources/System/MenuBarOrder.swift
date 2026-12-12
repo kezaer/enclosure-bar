@@ -10,7 +10,7 @@ struct BarSlot {
 }
 
 enum MenuBarOrder {
-    static func slots(in live: [String: LiveGroup]) -> [BarSlot] {
+    static func slots(in live: [String: LiveGroup], preserving pressed: BarSlot? = nil) -> [BarSlot] {
         live.flatMap { owner, group -> [BarSlot] in
             group.items.compactMap { item in
                 let id: String
@@ -21,7 +21,13 @@ enum MenuBarOrder {
                     id = group.items.count == 1 ? owner : owner + "|" + item.itemID
                 }
                 let rect = item.observedFrame ?? AX.frame(item.element)
-                return rect.isEmpty ? nil : BarSlot(id: id, item: item, rect: rect)
+                // A lifted widget can temporarily publish a zero AXFrame.
+                // Preserve just its starting geometry, never a stale element.
+                if !rect.isEmpty { return BarSlot(id: id, item: item, rect: rect) }
+                guard let pressed, group.items.count == 1, id == pressed.id, !pressed.rect.isEmpty else { return nil }
+                let pid = AX.pid(pressed.item.element)
+                guard pid > 0, pid == AX.pid(item.element) else { return nil }
+                return BarSlot(id: id, item: item, rect: pressed.rect)
             }
         }.sorted { $0.rect.midX < $1.rect.midX }
     }

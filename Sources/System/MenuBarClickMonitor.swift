@@ -47,7 +47,7 @@ final class MenuBarClickMonitor {
                 dismiss()
                 barDrag.press(source.id, at: point, barBottom: bar.maxY)
                 if canRecover(), !SettingsItem.pinnedGroups.contains(source.id) {
-                    recovery = DragRecovery(group: source.id, frame: source.frame, press: point, bar: bar)
+                    recovery = DragRecovery(source: source, press: point, bar: bar)
                 }
                 return
             }

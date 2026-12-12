@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.22
+
+- Fixed a missed first Command-drag when macOS temporarily reports an empty position for a wide item like Pacemark. Enclosure Bar now reads only the display where you started dragging.
+
 ## 1.3.21
 
 - Improved sideways Command-drags of wide items like Pacemark, including when you grab them off center. If macOS leaves the item in place, Enclosure Bar can finish a one-slot swap by sliding the smaller app icon across.

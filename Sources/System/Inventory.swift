@@ -71,7 +71,8 @@ enum Inventory {
 
     /// MenuBarAgent hosts remote views. The PID of each child identifies the
     /// owning app, even when its icon has moved into the system overflow.
-    static func bars(includeOwn: Bool, owners: Set<String>? = nil, useCache: Bool = false) throws -> [NativeBar] {
+    static func bars(includeOwn: Bool, owners: Set<String>? = nil, useCache: Bool = false,
+                     containing point: CGPoint? = nil) throws -> [NativeBar] {
         guard Permissions.accessibility else {
             throw BarError(AX.permissionHint)
         }
@@ -88,6 +89,7 @@ enum Inventory {
         for window in AX.children(AXUIElementCreateApplication(agentPID), "AXWindows") {
             let frame = AX.frame(window)
             guard !frame.isEmpty, frame.height <= 80 else { continue }
+            if let point, !frame.contains(point) { continue }
             var placedCount = 0
             var groups = [String: LiveGroup]()
             for wrapper in AX.children(window) {
@@ -129,7 +131,7 @@ enum Inventory {
             }
             bars.append(NativeBar(frame: frame, groups: groups, placedCount: placedCount))
         }
-        if useCache {
+        if useCache, point == nil {
             lock.withLock {
                 wrappers.publish(observed, started: now, generation: epoch, fresh: cached.isEmpty)
             }

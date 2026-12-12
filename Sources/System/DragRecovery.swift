@@ -187,20 +187,23 @@ final class DragRecovery {
     private var underline: NSPanel?
     private var marked: ReorderDrop?
 
-    init(group: String, frame: CGRect, press: CGPoint, bar: CGRect) {
-        self.group = group
-        self.frame = frame
+    init(source: BarSlot, press: CGPoint, bar: CGRect) {
+        group = source.id
+        frame = source.rect
         self.press = press
         self.bar = bar
         latest = press
         visited = press.x...press.x
         // Get the original neighbors before macOS starts sliding them around.
-        initialLayout = ReorderDrop.isWide(frame) ? Self.readLayout() : nil
+        initialLayout = ReorderDrop.isWide(source.rect) ? Self.readLayout(at: press, bar: bar, preserving: source) : nil
     }
 
-    private static func readLayout() -> Task<[BarSlot], Never> {
+    private static func readLayout(at point: CGPoint, bar: CGRect, preserving pressed: BarSlot? = nil) -> Task<[BarSlot], Never> {
         Task.detached(priority: .userInitiated) {
-            (try? MenuBarOrder.layouts().flatMap { $0 }) ?? []
+            let center = CGPoint(x: point.x, y: bar.midY)
+            guard let rows = try? Inventory.bars(includeOwn: true, containing: center),
+                  let row = rows.first else { return [] }
+            return MenuBarOrder.slots(in: row.groups, preserving: pressed)
         }
     }
 
@@ -222,7 +225,7 @@ final class DragRecovery {
             case .interrupted: Diagnostics.log("Native menu bar drag ended while still pressed")
             default: return
             }
-            let slots = await (initialLayout ?? Self.readLayout()).value
+            let slots = await (initialLayout ?? Self.readLayout(at: press, bar: bar)).value
             guard let self, !Task.isCancelled, keysUnchanged,
                   CGEventSource.buttonState(.combinedSessionState, button: .left) else { return }
             layout = slots

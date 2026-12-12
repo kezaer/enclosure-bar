@@ -202,6 +202,22 @@ func interruptedDragTests() {
 
     let wide = [slot("left", 1195.5, width: 46), slot("widget", 1241.5, width: 167),
                 slot("right", 1408.5, width: 64), slot("com.apple.menuextra.clock", 1472.5)]
+    let owner = AXUIElementCreateApplication(getpid())
+    let pressed = BarSlot(id: "widget", item: Item(element: owner, itemID: "", label: ""), rect: wide[1].rect)
+    let lifted = Item(element: owner, itemID: "live", label: "", observedFrame: .zero)
+    let record = Group(id: "widget", name: "Widget", settingsNames: [], glyphs: [])
+    func layout(_ items: [Item], press: BarSlot? = nil) -> [BarSlot] {
+        MenuBarOrder.slots(in: ["widget": LiveGroup(record: record, items: items)], preserving: press)
+    }
+    let saved = layout([lifted], press: pressed).only
+    expect(saved?.rect == pressed.rect && saved?.item.itemID == "live", "use the press position with the current AX item")
+    expect(layout([lifted]).isEmpty, "ordinary inventory still omits zero frames")
+    expect(layout([lifted, lifted], press: pressed).isEmpty, "never guess a lifted multi-button item")
+    let replacement = Item(element: AXUIElementCreateApplication(1), itemID: "new", label: "", observedFrame: .zero)
+    expect(layout([replacement], press: pressed).isEmpty, "a relaunched app cannot inherit an old press")
+    var relocated = lifted
+    relocated.observedFrame = pressed.rect.offsetBy(dx: 64, dy: 0)
+    expect(layout([relocated], press: pressed).only?.rect == relocated.observedFrame, "a real changed position takes precedence")
     func swap(_ x: CGFloat, start: CGFloat = 1325, native: Int? = 42,
               visited: ClosedRange<CGFloat>? = nil) -> ReorderDrop? {
         ReorderDrop.resolve(wide, group: "widget", press: CGPoint(x: start, y: 19),

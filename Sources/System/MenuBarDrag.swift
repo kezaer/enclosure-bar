@@ -50,14 +50,18 @@ struct MenuBarDrag {
 
     /// Hit-test the button's vertical center, even for presses at the top
     /// edge where AX can return a generic container. Never rescan the old x.
-    static func source(at center: CGPoint) -> (id: String, frame: CGRect)? {
+    static func source(at center: CGPoint) -> BarSlot? {
         guard let hit = AX.hitTest(center) else { return nil }
         let pid = AX.pid(hit)
         guard pid != getpid(), let owner = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { return nil }
         AXUIElementSetMessagingTimeout(hit, 0.1)
+        let frame = AX.frame(hit)
+        func slot(_ id: String) -> BarSlot {
+            BarSlot(id: id, item: Item(element: hit, itemID: "", label: ""), rect: frame)
+        }
         if owner == Inventory.agentID {
             let id = AX.string(hit, "AXIdentifier")
-            return id.hasPrefix("com.apple.menuextra.") ? (id, AX.frame(hit)) : nil
+            return id.hasPrefix("com.apple.menuextra.") ? slot(id) : nil
         }
 
         // The front app's ordinary menus also report AXMenuBarItem. Only
@@ -68,10 +72,10 @@ struct MenuBarDrag {
         guard let extras = AX.element(app, "AXExtrasMenuBar"), CFEqual(parent, extras) else { return nil }
 
         // Apps are hidden as a group, except for Kilobat's independent switches.
-        guard owner == Kilobat.owner else { return (owner, AX.frame(hit)) }
+        guard owner == Kilobat.owner else { return slot(owner) }
         let description = AX.string(hit, "AXDescription")
         let label = description.isEmpty ? AX.string(hit, "AXTitle") : description
         guard let key = Kilobat.key(for: Item(element: hit, itemID: "", label: label)) else { return nil }
-        return (Kilobat.id(for: key), AX.frame(hit))
+        return slot(Kilobat.id(for: key))
     }
 }
