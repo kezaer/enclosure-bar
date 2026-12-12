@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.26
+
+- Drag an icon from the Enclosure Bar row in Settings directly onto the macOS menu bar. Release at the insertion line to place it. Settings stays open and updates both rows.
+
 ## 1.3.25
 
 - Improved one-slot moves when the menu bar takes a moment to respond after you release a wide icon. Enclosure Bar checks the buttons again only if macOS still reports the menu bar background at the drop.

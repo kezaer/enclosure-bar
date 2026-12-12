@@ -50,6 +50,10 @@ struct SettingsView: View {
         .fixedSize(horizontal: true, vertical: false)
         .coordinateSpace(.settings)
         .overlay(alignment: .topLeading) { DragOverlay(model: model) }
+        .onExitCommand {
+            if model.drag != nil { model.cancelDrag() }
+            else { model.finish() }
+        }
     }
 }
 
@@ -122,6 +126,8 @@ private struct Tile: View {
     let model: SettingsModel
     let item: SettingsItem
     @State private var hovering = false
+    @GestureState private var dragging = false
+    @State private var tracking = false
 
     private var isDragged: Bool { model.drag?.item.id == item.id }
     private var staysInMenuBar: Bool { item.isPinned || item.lockReason != nil }
@@ -137,9 +143,28 @@ private struct Tile: View {
             .onTapGesture { model.toggle(item.id) }
             .gesture(
                 DragGesture(minimumDistance: 4, coordinateSpace: .settings)
-                    .onChanged { model.dragChanged(item.id, to: $0.location) }
-                    .onEnded { _ in model.dragEnded() }
+                    .updating($dragging) { _, active, _ in active = true }
+                    .onChanged { value in
+                        // Escape or a changed inventory cancels the rest of this press.
+                        guard !tracking || isDragged else { return }
+                        tracking = true
+                        model.dragChanged(item.id, to: value.location)
+                    }
+                    .onEnded { value in
+                        tracking = false
+                        guard isDragged else { return }
+                        // The pointer can cross a window or row boundary on mouse-up.
+                        model.dragChanged(item.id, to: value.location)
+                        model.dragEnded()
+                    }
             )
+            .onChange(of: dragging) { _, active in
+                if !active {
+                    tracking = false
+                    if isDragged { model.cancelDrag() }
+                }
+            }
+            .onDisappear { if isDragged { model.cancelDrag() } }
             .help(staysInMenuBar ? "\(item.name) — \(item.lockReason ?? "Stays in the menu bar")" : item.name)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.name)
@@ -192,7 +217,7 @@ private struct DragOverlay: View {
                     .frame(width: marker.width, height: marker.height)
                     .offset(x: marker.minX, y: marker.minY)
             }
-            if let drag = model.drag {
+            if let drag = model.drag, drag.outsidePoint == nil {
                 TileLabel(item: drag.item, highlighted: true)
                     .fixedSize()
                     .shadow(color: .black.opacity(0.2), radius: 8, y: 4)

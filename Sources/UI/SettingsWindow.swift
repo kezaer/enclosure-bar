@@ -50,6 +50,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     func selectAgents() { model.showsAgents = true }
 
     func dismiss() {
+        model.cancelDrag()
         appChangesTask?.cancel()
         deferredRefresh?.cancel()
         previewTask?.cancel()
@@ -222,6 +223,17 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window.styleMask = [.titled, .closable]
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false
+        model.outsidePointer = { [weak window] in
+            guard let window else { return nil }
+            let point: NSPoint
+            if let event = NSApp.currentEvent, event.window === window,
+               event.type == .leftMouseDragged || event.type == .leftMouseUp {
+                point = window.convertPoint(toScreen: event.locationInWindow)
+            } else {
+                point = NSEvent.mouseLocation
+            }
+            return window.frame.contains(point) ? nil : point
+        }
         return window
     }
 

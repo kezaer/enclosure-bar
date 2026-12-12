@@ -51,6 +51,10 @@ The running-app list is watched with KVO on `NSWorkspace.runningApplications`, n
 
 ## Reordering
 
+Dragging a hidden tile out of Settings hands its preview to `PillDrag`. The window supplies screen coordinates and keeps the original SwiftUI gesture until release. The insertion line and drop use the same neighbor on the target display. Back inside the window, the row preview resumes. A release away from both destinations cancels the drag.
+
+The drop goes through the regular Settings edit queue. It shows the whole group, requests its position, then reconciles both rows against macOS. If a quick release beats the first layout, the queued edit resolves the point against fresh menu bar slots before changing visibility.
+
 On macOS 27.2.1, MenuBarAgent sometimes closes the floating icon while the mouse is still down. The same failure occurs with Enclosure Bar and Magnet both quit. For a horizontal Command-drag, `DragWindowWatch` briefly samples window bounds off the main thread. It recognizes an interruption when a stationary MenuBarAgent overlay at the press disappears within 160 ms and stays absent for two samples. A sustained stationary window is inconclusive.
 
 When that failure is confirmed, `DragRecovery` marks the insertion point between visible items. A downward turn into the pill cancels recovery. On release, `MenuBarOrder` checks both buttons on the original display again before each attempt. It briefly hides the pointer during the assisted move, checks the resulting order through Accessibility and stops on new input. Recovery skips ambiguous items, pinned controls, paused mode and active agent sessions.

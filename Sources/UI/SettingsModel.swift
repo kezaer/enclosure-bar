@@ -54,6 +54,20 @@ struct SettingsChoice {
     let hiddenGroups: [String]
     let shown: [String]
     let moved: Set<String>
+    /// A quick release from a cached row can beat the first live layout.
+    var unresolvedBarPoint: CGPoint? = nil
+
+    @MainActor func resolved(in slots: [BarSlot]) throws -> SettingsChoice {
+        guard let point = unresolvedBarPoint else { return self }
+        var peers = shown.filter { !moved.contains($0) }
+        let visible = slots.filter { peers.contains($0.id) }
+        guard let gap = PillDrag.destination(in: visible, at: point) else {
+            throw BarError("The menu bar changed. Drag the item again.")
+        }
+        let index = gap.before.flatMap { peers.firstIndex(of: $0) } ?? peers.count
+        peers.insert(contentsOf: shown.filter(moved.contains), at: index)
+        return SettingsChoice(hiddenGroups: hiddenGroups, shown: peers, moved: moved)
+    }
 }
 
 enum Row: CaseIterable {
@@ -77,6 +91,7 @@ final class SettingsModel {
         var target: Row?
         var before: String?
         var refused: Bool
+        var outsidePoint: NSPoint?
     }
 
     private(set) var shown = [String]()
@@ -95,7 +110,9 @@ final class SettingsModel {
         }
     }
     private(set) var isCollectingDiagnostics = false
-    var drag: Drag?
+    private(set) var drag: Drag?
+    @ObservationIgnored private var barDrag: PillDrag?
+    @ObservationIgnored private var barSlots = [BarSlot]()
     var hovered: String?
 
     var maxWidth: CGFloat = 1200
@@ -104,6 +121,7 @@ final class SettingsModel {
 
     @ObservationIgnored var tileFrames = [String: CGRect]()
     @ObservationIgnored var rowFrames = [Row: CGRect]()
+    @ObservationIgnored var outsidePointer: () -> NSPoint? = { nil }
 
     @ObservationIgnored let events = AsyncStream<Event>.makeStream()
     @ObservationIgnored private(set) var generation = 0
@@ -130,18 +148,21 @@ final class SettingsModel {
 
     var status: String {
         if isReloading { return "Reading the menu bar…" }
-        if let name = drag?.item.name { return name }
+        if let drag {
+            return drag.outsidePoint != nil ? "Drop \(drag.item.name) in the menu bar" : drag.item.name
+        }
         if let notice { return notice }
         if pending > 0 { return "Updating the menu bar…" }
         if isPaused { return "Enclosure Bar is paused. Resume it to move items." }
         if let hovered, let item = items[hovered] {
             if let lockReason = item.lockReason { return "\(item.name) — \(lockReason)" }
-            return hidden.contains(hovered) ? "\(item.name) — click to show in the menu bar" : "\(item.name) — click to move into Enclosure Bar"
+            return hidden.contains(hovered) ? "\(item.name) — click to show or drag directly to the menu bar" : "\(item.name) — click to move into Enclosure Bar"
         }
         return "Click an item to move it to the other row. Drag to reorder."
     }
 
     func load(_ contents: SettingsContents) {
+        barSlots = contents.slots
         items = Dictionary(contents.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let byGroup = Dictionary(grouping: contents.items, by: \.groupID)
         hidden = contents.hiddenGroups.flatMap { byGroup[$0]?.map(\.id) ?? [] }
@@ -163,13 +184,14 @@ final class SettingsModel {
         isReloading = false
         if let cachedRows, pending > 0 || drag != nil {
             if cachedRows == EditableRows(contents) {
+                barSlots = contents.slots
                 updateIcons(from: contents)
                 if let notice = contents.notice { error = notice }
                 return
             }
             generation += 1
             pending = 0
-            drag = nil
+            cancelDrag()
             notice = "The menu bar changed. Choose the item again."
         }
         load(contents)
@@ -186,12 +208,14 @@ final class SettingsModel {
     func editSucceeded(nativeOrder: [String]) {
         pending -= 1
         guard pending == 0 else { return }
+        if barSlots.map(\.id) != nativeOrder { barSlots.removeAll() }
         let rank = Dictionary(nativeOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         let actual = shown.sorted { rank[$0, default: .max] < rank[$1, default: .max] }
         if actual != shown { shown = actual }
     }
 
     func editFailed(_ error: Error) {
+        cancelDrag()
         generation += 1
         pending = 0
         self.error = error.localizedDescription
@@ -217,9 +241,25 @@ final class SettingsModel {
     }
 
     func dragChanged(_ id: String, to location: CGPoint) {
-        guard let item = items[id], !item.isPinned, !isPaused, !isReloading else { return }
+        guard let item = items[id], !item.isPinned, !isPaused, !isReloading, !isClosing else { return }
         var drag = drag ?? Drag(item: item, location: location, target: nil, before: nil, refused: false)
+        guard drag.item.id == id else { return }
         drag.location = location
+        if hidden.contains(id), item.lockReason == nil, let point = outsidePointer() {
+            drag.outsidePoint = point
+            drag.target = nil
+            drag.before = nil
+            drag.refused = false
+            if barDrag == nil {
+                barDrag = PillDrag(icon: item.icon, initialSlots: barSlots, allowedIDs: Set(shown))
+            }
+            barDrag?.move(to: point)
+            self.drag = drag
+            return
+        }
+        barDrag?.cancel()
+        barDrag = nil
+        drag.outsidePoint = nil
         drag.target = Row.allCases.first { rowFrames[$0]?.insetBy(dx: -8, dy: -8).contains(location) == true }
         if let target = drag.target {
             let crossing = hidden.contains(id) != (target == .hidden)
@@ -234,13 +274,31 @@ final class SettingsModel {
 
     func dragEnded() {
         guard let drag else { return }
-        self.drag = nil
+        defer { cancelDrag() }
+        if let outside = drag.outsidePoint {
+            guard let point = PillDrag.barPoint(for: outside) else { return }
+            dropOnBar(drag.item.id, at: point, gap: barDrag?.destination(at: point))
+            return
+        }
         guard let target = drag.target else { return }
         if drag.refused {
             notice = drag.item.lockReason
             return
         }
         move(drag.item, toHidden: target == .hidden, before: drag.before, placeOnBar: true)
+    }
+
+    func dropOnBar(_ id: String, at point: CGPoint, gap: PillDrag.Destination?) {
+        guard let item = items[id], hidden.contains(id), !item.isPinned else { return }
+        let before = gap?.before ?? shown.first { items[$0]?.isPinned == true }
+        move(item, toHidden: false, before: before, placeOnBar: true,
+             unresolvedBarPoint: gap == nil ? point : nil)
+    }
+
+    func cancelDrag() {
+        barDrag?.cancel()
+        barDrag = nil
+        drag = nil
     }
 
     private func peers(in row: Row, for item: SettingsItem) -> [String] {
@@ -271,7 +329,8 @@ final class SettingsModel {
         return CGRect(x: rowFrame.minX + 12, y: rowFrame.midY - 15, width: 3, height: 30)
     }
 
-    private func move(_ item: SettingsItem, toHidden: Bool, before anchor: String?, placeOnBar: Bool) {
+    private func move(_ item: SettingsItem, toHidden: Bool, before anchor: String?, placeOnBar: Bool,
+                      unresolvedBarPoint: CGPoint? = nil) {
         guard !isClosing, !isReloading, !isPaused else { return }
         let crossing = hidden.contains(item.id) != toHidden
         if crossing, let lockReason = item.lockReason {
@@ -291,7 +350,8 @@ final class SettingsModel {
         var seen = Set<String>()
         let hiddenGroups = hidden.compactMap { items[$0]?.groupID }.filter { seen.insert($0).inserted }
         let choice = SettingsChoice(hiddenGroups: hiddenGroups, shown: shown,
-                                    moved: toHidden || !placeOnBar ? [] : Set(affected))
+                                    moved: toHidden || !placeOnBar ? [] : Set(affected),
+                                    unresolvedBarPoint: unresolvedBarPoint)
         error = nil
         notice = nil
         pending += 1
@@ -307,6 +367,7 @@ final class SettingsModel {
 
     func finish() {
         guard !isClosing else { return }
+        cancelDrag()
         isClosing = true
         events.continuation.finish()
         onDone()

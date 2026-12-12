@@ -22,7 +22,7 @@ Or download the disk image from the [latest release](https://github.com/kezaer/e
 ## Good to know
 
 - Click an item in Settings to move it between the menu bar and Enclosure Bar. Drag to reorder.
-- Drag an app out of Enclosure Bar onto the menu bar to show it there, where you drop it.
+- Drag an icon from the pill or the **Enclosure Bar** row in Settings directly onto the macOS menu bar. Release at the insertion line to show it there. Settings updates both rows automatically.
 - Hold Command and drag sideways to reorder menu bar items. Drag down out of the menu bar to open Enclosure Bar, then drop the item into it to hide it.
 - To swap a wide item like Pacemark with a smaller neighbor, Command-drag it about the width of the smaller icon. Release when the vertical line marks the spot you want. If macOS drops the item early, Enclosure Bar may slide the smaller icon across to finish the swap.
 - If the icon snaps back while you’re still dragging sideways, keep dragging. A line marks the new position. Release there to let Enclosure Bar finish the move.

@@ -607,7 +607,14 @@ final class AppController: NSObject, NSApplicationDelegate {
                     try await self.enclosure.gate.run {
                         guard !self.enclosure.agentSessionActive else { throw BarError("End the test session to change Settings.") }
                         try await self.enclosure.endReveal()
-                        return try await self.enclosure.apply(choice, to: contents)
+                        var edit = choice
+                        if choice.unresolvedBarPoint != nil {
+                            let slots = try await Task.detached(priority: .userInitiated) {
+                                try MenuBarOrder.layouts().flatMap { $0 }
+                            }.value
+                            edit = try choice.resolved(in: slots)
+                        }
+                        return try await self.enclosure.apply(edit, to: contents)
                     }
                 }, reload: {
                     contents = try await self.enclosure.gate.run {
