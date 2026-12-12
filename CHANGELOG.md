@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.24
+
+- Fixed a case where a wide icon could snap back on the first drag. Enclosure Bar now remembers where you grabbed it even when macOS reports the floating icon’s position, and checks that both icons changed places.
+
 ## 1.3.23
 
 - The insertion line for a wide item like Pacemark now responds as you drag it one slot sideways, even if macOS is slow to show or dismiss the floating icon. Keep Command held until you release over the marked slot.

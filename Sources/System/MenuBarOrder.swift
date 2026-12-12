@@ -7,6 +7,11 @@ struct BarSlot {
     let id: String
     let item: Item
     let rect: CGRect
+
+    func matches(_ current: CGRect) -> Bool {
+        !current.isEmpty && abs(current.width - rect.width) <= 2 &&
+            abs(current.midX - rect.midX) <= 2 && abs(current.midY - rect.midY) <= 2
+    }
 }
 
 enum MenuBarOrder {
@@ -20,14 +25,17 @@ enum MenuBarOrder {
                 } else {
                     id = group.items.count == 1 ? owner : owner + "|" + item.itemID
                 }
+                // A lifted button alternates between the pointer, its slot
+                // and an empty AXFrame. Plan from the press in all three
+                // cases. Keep the live element for the post-release checks.
+                if let pressed, id == pressed.id {
+                    let pid = AX.pid(pressed.item.element)
+                    guard group.items.count == 1, !pressed.rect.isEmpty,
+                          pid > 0, pid == AX.pid(item.element) else { return nil }
+                    return BarSlot(id: id, item: item, rect: pressed.rect)
+                }
                 let rect = item.observedFrame ?? AX.frame(item.element)
-                // A lifted widget can temporarily publish a zero AXFrame.
-                // Preserve just its starting geometry, never a stale element.
-                if !rect.isEmpty { return BarSlot(id: id, item: item, rect: rect) }
-                guard let pressed, group.items.count == 1, id == pressed.id, !pressed.rect.isEmpty else { return nil }
-                let pid = AX.pid(pressed.item.element)
-                guard pid > 0, pid == AX.pid(item.element) else { return nil }
-                return BarSlot(id: id, item: item, rect: pressed.rect)
+                return rect.isEmpty ? nil : BarSlot(id: id, item: item, rect: rect)
             }
         }.sorted { $0.rect.midX < $1.rect.midX }
     }
@@ -239,14 +247,10 @@ enum MenuBarOrder {
             }
         }
         func placed() -> Bool {
-            let a = AX.frame(source.item.element), b = AX.frame(neighbor.item.element)
-            guard !a.isEmpty, !b.isEmpty, abs(a.midY - b.midY) < 5 else { return false }
-            return drop.after ? a.midX > b.midX : a.midX < b.midX
+            drop.isPlaced(sourceFrame: AX.frame(source.item.element), neighborFrame: AX.frame(neighbor.item.element))
         }
         func stillInPlace(_ slot: BarSlot) -> Bool {
-            let current = AX.frame(slot.item.element)
-            return !current.isEmpty && abs(current.width - slot.rect.width) <= 2 && abs(current.midX - slot.rect.midX) <= 2 &&
-                abs(current.midY - slot.rect.midY) <= 2 && isReachable(slot)
+            slot.matches(AX.frame(slot.item.element)) && isReachable(slot)
         }
         func canPress(_ start: CGPoint) -> Bool {
             // Both centers have just been hit-tested by stillInPlace.

@@ -217,7 +217,22 @@ func interruptedDragTests() {
     expect(layout([replacement], press: pressed).isEmpty, "a relaunched app cannot inherit an old press")
     var relocated = lifted
     relocated.observedFrame = pressed.rect.offsetBy(dx: 64, dy: 0)
-    expect(layout([relocated], press: pressed).only?.rect == relocated.observedFrame, "a real changed position takes precedence")
+    expect(layout([relocated]).only?.rect == relocated.observedFrame, "ordinary inventory follows the current position")
+    expect(!pressed.matches(.zero) && !pressed.matches(pressed.rect.offsetBy(dx: 64, dy: 0)),
+           "an actual change still prevents an assisted press")
+    expect(pressed.matches(pressed.rect.offsetBy(dx: 1, dy: 0)), "allow AX rounding at the press")
+    var relaunched = replacement
+    relaunched.observedFrame = pressed.rect
+    expect(layout([relaunched], press: pressed).isEmpty, "even an identical position cannot pass a press to a new process")
+    for x: CGFloat in [1324.5, 1342.5, 1373.5, 1393.5, 1418.5] {
+        var floating = lifted
+        floating.observedFrame = pressed.rect.offsetBy(dx: x - pressed.rect.midX, dy: 0)
+        let slots = layout([floating], press: pressed) + [wide[2]]
+        let target = ReorderDrop.resolve(slots, group: "widget", press: CGPoint(x: 1340, y: 16),
+                                         drop: CGPoint(x: 1418.5, y: 16), bar: bar, session: .moving(42))
+        expect(target?.neighbor.id == "right" && target?.source.rect == pressed.rect,
+               "the recorded floating positions all produce the same target")
+    }
     func swap(_ x: CGFloat, start: CGFloat = 1325, session: ReorderDrop.Session = .moving(42),
               visited: ClosedRange<CGFloat>? = nil) -> ReorderDrop? {
         ReorderDrop.resolve(wide, group: "widget", press: CGPoint(x: start, y: 19),
@@ -240,6 +255,14 @@ func interruptedDragTests() {
            "keep checking a marked swap until macOS has placed the item")
     expect(swap(1445, visited: 1200...1445) == nil && swap(1180) == nil, "do not take over a longer native drag")
     let rightSwap = swap(1418.5, start: 1340)
+    expect(rightSwap?.isPlaced(sourceFrame: wide[1].rect.offsetBy(dx: 125, dy: 0), neighborFrame: wide[2].rect) == false,
+           "passing the neighbor in midair is not a completed swap")
+    expect(rightSwap?.isPlaced(sourceFrame: wide[1].rect.offsetBy(dx: 64, dy: 0),
+                               neighborFrame: wide[2].rect.offsetBy(dx: -167, dy: 0)) == true,
+           "confirm a rightward swap from both buttons")
+    expect(swap(1279)?.isPlaced(sourceFrame: wide[1].rect.offsetBy(dx: -46, dy: 0),
+                                neighborFrame: wide[0].rect.offsetBy(dx: 167, dy: 0)) == true,
+           "confirm a leftward swap from both buttons")
     let landingRight = (0...12).map { ReorderDrop.landingX(from: 1392.5, to: 1451.5, step: $0) }
     let landingLeft = (0...12).map { ReorderDrop.landingX(from: 1321.5, to: 1262.5, step: $0) }
     expect(landingRight.first == 1448.5 && landingRight.last == 1451.5 && landingRight == landingRight.sorted(),

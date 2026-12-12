@@ -91,6 +91,14 @@ struct ReorderDrop {
         }
     }
 
+    func isPlaced(sourceFrame a: CGRect, neighborFrame b: CGRect) -> Bool {
+        guard !a.isEmpty, !b.isEmpty, abs(a.midY - b.midY) < 5,
+              after ? a.midX > b.midX : a.midX < b.midX else { return false }
+        // A floating widget can cross the neighbor before either button
+        // changes slots. The small button must also move into the old slot.
+        return !canSwapNeighbor || (after ? b.midX < source.rect.midX : b.midX > source.rect.midX)
+    }
+
     func swapPath() -> (start: CGPoint, end: CGPoint) {
         let a = source.rect, b = neighbor.rect
         return (CGPoint(x: b.midX, y: b.midY),
