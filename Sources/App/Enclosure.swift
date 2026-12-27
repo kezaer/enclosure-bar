@@ -134,19 +134,34 @@ final class Enclosure {
                 try await hideRuntimeGroups()
             }
         }
-        for group in store.state.groups where group.hiding != .allowList {
-            if settingsError != nil && group.hiding == .systemSwitch { continue }
+        let remaining = store.state.groups.filter {
+            $0.hiding != .allowList && (settingsError == nil || $0.hiding != .systemSwitch)
+        }
+        try await Self.applyIndependently(remaining, initialError: settingsError) { group in
             do {
                 try await hide(group, in: index)
             } catch is MenuSettings.SwitchUnavailable {
-                // System Settings can replace its controls during launch.
-                // Re-read once on a failed value lookup before pressing.
-                // Never repeat an unconfirmed press.
+                // Only a failed read before a press is safe to retry.
                 index = try await MenuSettings.load()
                 try await hide(group, in: index)
             }
         }
-        if let settingsError { throw settingsError }
+    }
+
+    /// One unavailable switch must not prevent later choices from taking effect.
+    static func applyIndependently(_ groups: [Group], initialError: Error? = nil,
+                                   apply: (Group) async throws -> Void) async throws {
+        var firstError = initialError
+        for group in groups {
+            try Task.checkCancellation()
+            do { try await apply(group) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                Diagnostics.log("Apply saved \(group.id): \(error.localizedDescription)")
+                if firstError == nil { firstError = error }
+            }
+        }
+        if let firstError { throw firstError }
     }
 
     /// Early versions hid Kilobat as one group; it is now one row per button.

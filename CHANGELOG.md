@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.27
+
+- Enclosure Bar waits for native menu bar switches to load at login. If one switch is unavailable, it still applies the remaining choices, including Spotlight and Wi-Fi.
+
 ## 1.3.26
 
 - Drag an icon from the Enclosure Bar row in Settings directly onto the macOS menu bar. Release at the insertion line to place it. Settings stays open and updates both rows.

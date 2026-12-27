@@ -168,8 +168,25 @@ enum MenuSettings {
         }
         busy()
         defer { scheduleReturn() }
-        let index = try await readPane()
+        let index = try await settledIndex(for: groups, initial: readPane)
         lastIndex = index
+        return index
+    }
+
+    /// The auto-hide control can appear before the native switches. Wait
+    /// briefly for requested rows, without pressing anything or navigating
+    /// away from a pane the user switched to while we were waiting.
+    @MainActor static func settledIndex(for groups: [Group], initial: () async throws -> SettingIndex,
+                                       refresh: () async throws -> SettingIndex? = {
+        try await Task.sleep(for: .milliseconds(250))
+        return await Task.detached(priority: .userInitiated) { read() }.value
+    }) async throws -> SettingIndex {
+        var index = try await initial()
+        let requested = groups.filter { SettingIndex.systemKey(for: $0) != nil }
+        for _ in 0..<8 {
+            if requested.allSatisfy({ index.control(for: $0) != nil }) { break }
+            if let current = try await refresh() { index = current }
+        }
         return index
     }
 
@@ -256,7 +273,14 @@ enum MenuSettings {
         config.hides = app?.isHidden ?? true
         // The user's open pane comes back once the switch is set again.
         if returnTitle == nil, let title = await visibleWindowTitle() { returnTitle = title }
-        _ = try await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
+        do {
+            _ = try await NSWorkspace.shared.open([paneURL], withApplicationAt: settingsApp, configuration: config)
+        } catch {
+            // Launch Services can be unavailable briefly at login. The loop
+            // below already retries the URL and respects a user-opened pane.
+            try Task.checkCancellation()
+            Diagnostics.log("Menu Bar pane launch: \(error.localizedDescription)")
+        }
         // System Settings can be slow or busy (for example while the user grants a
         // permission in it, or on a new Mac still indexing): click its sidebar
         // entry, then ask for the pane again. Gives up after about 15 seconds.

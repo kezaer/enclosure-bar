@@ -179,6 +179,39 @@ func relocationTests() {
     expect(!check(URL(fileURLWithPath: "/ApplicationsOld/EnclosureBar.app")), "a lookalike prefix does not")
 }
 
+@MainActor
+func savedSwitchTests() async {
+    let ids = ["com.apple.menuextra.sound", "com.apple.campo", "com.apple.menuextra.wifi"]
+    let groups = ids.map { Group(id: $0, name: $0, settingsNames: [], glyphs: []) }
+    let partial = SettingIndex(switches: ["controlcenter-sound-id": [AX.system]])
+    let complete = SettingIndex(switches: ["controlcenter-sound-id": [AX.system],
+        "controlcenter-spotlight-id": [AX.system], "controlcenter-wifi-id": [AX.system]])
+    var reads = 0
+    do {
+        let index = try await MenuSettings.settledIndex(for: groups, initial: { partial }) {
+            reads += 1
+            return reads == 1 ? nil : complete
+        }
+        expect(reads == 2 && groups.allSatisfy { index.control(for: $0) != nil }, "wait for native rows after the pane appears")
+        reads = 0
+        let limited = try await MenuSettings.settledIndex(for: groups, initial: { partial }) {
+            reads += 1
+            return partial
+        }
+        expect(reads == 8 && limited.control(for: groups[0]) != nil, "missing switches leave available controls usable")
+    } catch { expect(false, "unexpected switch lookup failure") }
+    var visited = [String]()
+    do {
+        try await Enclosure.applyIndependently(groups) { group in
+            visited.append(group.id)
+            if group.id == ids[0] { throw BarError("unconfirmed press") }
+        }
+        expect(false, "must report failed switch")
+    } catch {
+        expect(error.localizedDescription == "unconfirmed press" && visited == ids, "continue after Sound without repeating the press")
+    }
+}
+
 func menuSettingsLookupTests() {
     let windows = [AX.system, AX.system, AX.system]
     var visits = 0
@@ -470,6 +503,7 @@ savedStateTests()
 permissionsTests()
 diagnosticsLogTests()
 menuSettingsLookupTests()
+await savedSwitchTests()
 inventoryTests()
 matchingTests()
 relocationTests()
