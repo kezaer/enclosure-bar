@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.28
+
+- Restored compatibility with earlier macOS 27 releases, including 27.2. The same app also works on 27.3 and keeps the Wi-Fi and Spotlight startup fixes.
+
 ## 1.3.27
 
 - Enclosure Bar waits for native menu bar switches to load at login. If one switch is unavailable, it still applies the remaining choices, including Spotlight and Wi-Fi.

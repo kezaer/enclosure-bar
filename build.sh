@@ -4,7 +4,10 @@ cd "$(dirname "$0")"
 
 bundle=EnclosureBar.app
 mkdir -p "$bundle/Contents/MacOS"
-export MACOSX_DEPLOYMENT_TARGET=27.0
+MACOSX_DEPLOYMENT_TARGET=$(plutil -extract LSMinimumSystemVersion raw EnclosureBar.app/Contents/Info.plist)
+export MACOSX_DEPLOYMENT_TARGET
+# swiftc otherwise defaults to the build host's macOS minor version.
+target="$(uname -m)-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
 Vendor/fetch-sparkle.sh
 Vendor/fetch-toml.sh
 
@@ -22,7 +25,7 @@ if [ "${RELEASE:-}" = 1 ]; then
 else
     # swiftc uses the output map and build record to compile only affected files.
     # A changed SDK, toolchain or bridging header gets fresh objects.
-    key=$({ swiftc -version 2>&1; xcrun --show-sdk-path; xcrun --show-sdk-build-version
+    key=$({ echo "$target"; swiftc -version 2>&1; xcrun --show-sdk-path; xcrun --show-sdk-build-version
             cat Sources/System/Visibility.h Sources/Agents/AgentTOML.h Vendor/fetch-toml.sh Vendor/Sparkle/.version build.sh
             echo "$sources"; } | shasum | cut -d' ' -f1)
     cache=".build/dev/$key"
@@ -42,17 +45,22 @@ EOF
 fi
 
 if [ ! -f "$cache/visibility.o" ] || [ Sources/System/Visibility.m -nt "$cache/visibility.o" ]; then
-    xcrun clang -fobjc-arc -O2 -c Sources/System/Visibility.m -o "$obj/visibility-new.o"
+    xcrun clang -target "$target" -fobjc-arc -O2 -c Sources/System/Visibility.m -o "$obj/visibility-new.o"
     mv "$obj/visibility-new.o" "$cache/visibility.o"
 fi
 if [ ! -f "$cache/toml.o" ] || [ Sources/Agents/AgentTOML.mm -nt "$cache/toml.o" ]; then
-    xcrun clang++ -std=c++17 -fobjc-arc -O2 -c Sources/Agents/AgentTOML.mm -o "$obj/toml.o"
+    xcrun clang++ -target "$target" -std=c++17 -fobjc-arc -O2 -c Sources/Agents/AgentTOML.mm -o "$obj/toml.o"
     mv "$obj/toml.o" "$cache/toml.o"
 fi
-swiftc -swift-version 5 $flags \
+swiftc -target "$target" -swift-version 5 $flags \
     -import-objc-header Sources/System/Visibility.h \
     -F Vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     $sources "$cache/visibility.o" "$cache/toml.o" -lc++ -o "$cache/enclosure-bar"
+actual=$(xcrun vtool -show-build "$cache/enclosure-bar" | awk '$1 == "minos" {print $2}')
+if [ "$actual" != "$MACOSX_DEPLOYMENT_TARGET" ]; then
+    echo "Executable requires macOS $actual, expected $MACOSX_DEPLOYMENT_TARGET" >&2
+    exit 1
+fi
 cp "$cache/enclosure-bar" "$obj/unsigned-binary"
 mv -f "$obj/unsigned-binary" "$bundle/Contents/MacOS/enclosure-bar"
 

@@ -6,12 +6,15 @@ trap 'rm -rf "$out"' EXIT
 # macOS stops saving settings for an account with tens of thousands of settings files.
 ours='unit-tests|enclosure'
 prefs_before=$(ls ~/Library/Preferences | grep -i -E "$ours" | sort)
-export MACOSX_DEPLOYMENT_TARGET=27.0
-xcrun clang -fobjc-arc -c Sources/System/Visibility.m -o "$out/visibility.o"
+MACOSX_DEPLOYMENT_TARGET=$(plutil -extract LSMinimumSystemVersion raw EnclosureBar.app/Contents/Info.plist)
+export MACOSX_DEPLOYMENT_TARGET
+# swiftc otherwise defaults to the build host's macOS minor version.
+target="$(uname -m)-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
+xcrun clang -target "$target" -fobjc-arc -c Sources/System/Visibility.m -o "$out/visibility.o"
 Vendor/fetch-sparkle.sh >/dev/null
 Vendor/fetch-toml.sh
-xcrun clang++ -std=c++17 -fobjc-arc -c Sources/Agents/AgentTOML.mm -o "$out/toml.o"
-swiftc -swift-version 5 -import-objc-header Sources/System/Visibility.h \
+xcrun clang++ -target "$target" -std=c++17 -fobjc-arc -c Sources/Agents/AgentTOML.mm -o "$out/toml.o"
+swiftc -target "$target" -swift-version 5 -import-objc-header Sources/System/Visibility.h \
     -F Vendor/Sparkle -framework Sparkle -Xlinker -rpath -Xlinker "$PWD/Vendor/Sparkle" \
     $(find Sources -name '*.swift' ! -path 'Sources/App/main.swift' | sort) Tests/Unit/*.swift \
     "$out/visibility.o" "$out/toml.o" -lc++ -o "$out/unit-tests"
